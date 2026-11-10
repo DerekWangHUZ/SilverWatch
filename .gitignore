@@ -1,0 +1,135 @@
+# ---------- 环境变量与密钥（华为云 AK/SK、数据库口令等，严禁入库） ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt.bak
+credentials*.json
+*ak_sk*
+*secret*
+secrets/
+!.gitkeep
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+pip-wheel-metadata/
+.venv/
+venv/
+env/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+hypothesis/
+junit*.xml
+pip-log.txt
+
+# ---------- Node / 前端 ----------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm/
+.yarn/cache
+.yarn/install-state.gz
+.yarn/unplugged
+.yarn/build-state.yml
+.pnpm-store/
+dist/
+.vite/
+*.tsbuildinfo
+.eslintcache
+.stylelintcache
+.parcel-cache/
+storybook-static/
+
+# ---------- 日志与运行时产物 ----------
+*.log
+logs/
+*.pid
+*.seed
+*.pid.lock
+pids/
+
+# ---------- Docker 本地覆盖 ----------
+docker-compose.override.yml
+docker-compose.*.local.yml
+
+# ---------- IDE / 编辑器 ----------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
+.zcode/
+
+# ---------- 操作系统 ----------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# ---------- Office / 文档临时文件 ----------
+~$*.docx
+~$*.doc
+~$*.pptx
+~$*.ppt
+~$*.xlsx
+~$*.xls
+.~lock.*#
+
+# ---------- 数据与多媒体素材（原始数据/大文件不入库；脱敏数据按 docs/数据说明.md 管理） ----------
+datasets/**/*.mp4
+datasets/**/*.mov
+datasets/**/*.avi
+datasets/**/*.mkv
+datasets/**/*.zip
+datasets/**/*.tar
+datasets/**/*.tar.gz
+datasets/**/*.7z
+datasets/**/*.rar
+datasets/**/raw/
+
+# ---------- ESP-IDF（端侧派生分支用） ----------
+sdkconfig.old
+build/
+managed_components/
+dependencies.lock
+
+# ---------- 临时与备份 ----------
+*.tmp
+*.bak
+*.orig
+*.rej
+
+# ---------- 本地 Agent 规范（仅本机约束，不入库） ----------
+AGENTS.md
