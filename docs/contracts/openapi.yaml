@@ -1,0 +1,1679 @@
+openapi: 3.1.0
+info:
+  title: SilverWatch API
+  description: 银龄守望：端边云协同居家养老跌倒监护 AI 平台 · 云后端
+  version: 0.1.0
+paths:
+  /api/v1/auth/login:
+    post:
+      tags:
+        - auth
+      summary: Login
+      operationId: login_api_v1_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        required: true
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/me:
+    get:
+      tags:
+        - auth
+      summary: Me
+      operationId: me_api_v1_me_get
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders:
+    get:
+      tags:
+        - elders
+      summary: List Elders
+      operationId: list_elders_api_v1_elders_get
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ElderListResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}:
+    get:
+      tags:
+        - elders
+      summary: Elder Detail
+      operationId: elder_detail_api_v1_elders__elder_id__get
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ElderCard"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/devices:
+    get:
+      tags:
+        - elders
+      summary: List Devices
+      operationId: list_devices_api_v1_devices_get
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceListResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/devices/{device_id}:
+    get:
+      tags:
+        - elders
+      summary: Device Detail
+      operationId: device_detail_api_v1_devices__device_id__get
+      parameters:
+        - name: device_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Device Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceDetailOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}/telemetry:
+    get:
+      tags:
+        - elders
+      summary: Elder Telemetry
+      operationId: elder_telemetry_api_v1_elders__elder_id__telemetry_get
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: "date-time"
+            title: From
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: "date-time"
+            title: To
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 6000
+            minimum: 1
+            default: 600
+            title: Limit
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetryResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/incidents:
+    get:
+      tags:
+        - incidents
+      summary: List Incidents
+      operationId: list_incidents_api_v1_incidents_get
+      parameters:
+        - name: care_status
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Care Status
+        - name: elder_id
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Elder Id
+        - name: source
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Source
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+            title: Cursor
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+            default: 20
+            title: Limit
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentListResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/incidents/{incident_id}:
+    get:
+      tags:
+        - incidents
+      summary: Incident Detail
+      operationId: incident_detail_api_v1_incidents__incident_id__get
+      parameters:
+        - name: incident_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Incident Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/incidents/{incident_id}/actions:
+    post:
+      tags:
+        - incidents
+      summary: Incident Action
+      description: "照护员流转工单（仅 caregiver；支持 Idempotency-Key 幂等）。"
+      operationId: incident_action_api_v1_incidents__incident_id__actions_post
+      parameters:
+        - name: incident_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Incident Id
+        - name: "Idempotency-Key"
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: "Idempotency-Key"
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionRequest"
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/incidents/{incident_id}/timeline:
+    get:
+      tags:
+        - incidents
+      summary: Incident Timeline
+      operationId: incident_timeline_api_v1_incidents__incident_id__timeline_get
+      parameters:
+        - name: incident_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Incident Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimelineResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/incidents/{incident_id}/interpretation:
+    get:
+      tags:
+        - incidents
+      summary: Get Interpretation
+      operationId: get_interpretation_api_v1_incidents__incident_id__interpretation_get
+      parameters:
+        - name: incident_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Incident Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InterpretationOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/incidents/{incident_id}/interpretation/regenerate:
+    post:
+      tags:
+        - incidents
+      summary: Regenerate Interpretation
+      operationId: regenerate_interpretation_api_v1_incidents__incident_id__interpretation_regenerate_post
+      parameters:
+        - name: incident_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Incident Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        202:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegenerateResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/incidents/{incident_id}/clip:
+    get:
+      tags:
+        - incidents
+      summary: Incident Clip
+      operationId: incident_clip_api_v1_incidents__incident_id__clip_get
+      parameters:
+        - name: incident_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Incident Id
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^(json|csv)$"
+            default: json
+            title: Format
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/me/notifications:
+    get:
+      tags:
+        - notifications
+      summary: List Notifications
+      operationId: list_notifications_api_v1_me_notifications_get
+      parameters:
+        - name: unread_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Unread Only
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+            title: Cursor
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+            default: 20
+            title: Limit
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationListResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/me/notifications/{notification_id}/read:
+    post:
+      tags:
+        - notifications
+      summary: Mark Read
+      operationId: mark_read_api_v1_me_notifications__notification_id__read_post
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Notification Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        204:
+          description: Successful Response
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/demo/scenarios:
+    get:
+      tags:
+        - demo
+      summary: List Scenarios
+      operationId: list_scenarios_api_v1_demo_scenarios_get
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoScenarioListResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/demo/runs:
+    post:
+      tags:
+        - demo
+      summary: Create Run
+      operationId: create_run_api_v1_demo_runs_post
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoRunRequest"
+      responses:
+        201:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoRunOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/demo/runs/{run_id}:
+    get:
+      tags:
+        - demo
+      summary: Run Status
+      operationId: run_status_api_v1_demo_runs__run_id__get
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Run Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoRunOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+    delete:
+      tags:
+        - demo
+      summary: Abort Run
+      operationId: abort_run_api_v1_demo_runs__run_id__delete
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Run Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        204:
+          description: Successful Response
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/ingest/events:
+    post:
+      tags:
+        - ingest
+      summary: Ingest Events
+      description: 批量上报事件（1..100 条）：accepted / duplicates / rejected 三段语义。
+      operationId: ingest_events_api_v1_ingest_events_post
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventsIngestResult"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/ingest/telemetry:
+    post:
+      tags:
+        - ingest
+      summary: Ingest Telemetry
+      operationId: ingest_telemetry_api_v1_ingest_telemetry_post
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        204:
+          description: Successful Response
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/ingest/clips:
+    post:
+      tags:
+        - ingest
+      summary: Ingest Clips
+      operationId: ingest_clips_api_v1_ingest_clips_post
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        201:
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/ingest/heartbeats:
+    post:
+      tags:
+        - ingest
+      summary: Ingest Heartbeats
+      operationId: ingest_heartbeats_api_v1_ingest_heartbeats_post
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        204:
+          description: Successful Response
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /healthz:
+    get:
+      tags:
+        - meta
+      summary: Healthz
+      operationId: healthz_healthz_get
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Healthz Healthz Get
+components:
+  schemas:
+    ActionRecordOut:
+      properties:
+        action_id:
+          type: string
+          title: Action Id
+        action:
+          type: string
+          title: Action
+        actor_name:
+          type: string
+          title: Actor Name
+        note:
+          type: string
+          title: Note
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+        - action_id
+        - action
+        - actor_name
+        - note
+        - created_at
+      title: ActionRecordOut
+    ActionRequest:
+      properties:
+        action:
+          type: string
+          enum:
+            - ack
+            - dispatch
+            - resolve
+            - mark_false_alarm
+          title: Action
+        note:
+          type: string
+          maxLength: 2000
+          title: Note
+          default: ""
+      additionalProperties: false
+      type: object
+      required:
+        - action
+      title: ActionRequest
+    ActionResponse:
+      properties:
+        incident_id:
+          type: string
+          title: Incident Id
+        care_status:
+          type: string
+          title: Care Status
+        edge_status:
+          type: string
+          title: Edge Status
+        action_record:
+          $ref: "#/components/schemas/ActionRecordOut"
+      type: object
+      required:
+        - incident_id
+        - care_status
+        - edge_status
+        - action_record
+      title: ActionResponse
+    DemoRunOut:
+      properties:
+        run_id:
+          type: string
+          title: Run Id
+        status:
+          type: string
+          title: Status
+        device_id:
+          type: string
+          title: Device Id
+      type: object
+      required:
+        - run_id
+        - status
+        - device_id
+      title: DemoRunOut
+    DemoRunRequest:
+      properties:
+        scenario_id:
+          type: string
+          title: Scenario Id
+        elder_id:
+          type: string
+          title: Elder Id
+          default: eld_demo_01
+        speed:
+          type: number
+          maximum: 20.0
+          exclusiveMinimum: 0.0
+          title: Speed
+          default: 1.0
+        simulate_outage:
+          type: boolean
+          title: Simulate Outage
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+        - scenario_id
+      title: DemoRunRequest
+    DemoScenarioListResponse:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/DemoScenarioOut"
+          type: array
+          title: Items
+      type: object
+      required:
+        - items
+      title: DemoScenarioListResponse
+    DemoScenarioOut:
+      properties:
+        scenario_id:
+          type: string
+          title: Scenario Id
+        title:
+          type: string
+          title: Title
+        duration_s:
+          type: number
+          title: Duration S
+        description:
+          type: string
+          title: Description
+      type: object
+      required:
+        - scenario_id
+        - title
+        - duration_s
+        - description
+      title: DemoScenarioOut
+    DeviceDetailOut:
+      properties:
+        device_id:
+          type: string
+          title: Device Id
+        elder_id:
+          anyOf:
+            - type: string
+            - type: null
+          title: Elder Id
+        online:
+          type: boolean
+          title: Online
+          default: false
+        wearable_link:
+          type: boolean
+          title: Wearable Link
+          default: true
+        fpga_ok:
+          type: boolean
+          title: Fpga Ok
+          default: true
+        oled_ok:
+          type: boolean
+          title: Oled Ok
+          default: true
+        sd_ok:
+          type: boolean
+          title: Sd Ok
+          default: true
+        csi_mode:
+          type: string
+          title: Csi Mode
+          default: stub
+        fw_version:
+          type: string
+          title: Fw Version
+          default: ""
+        current_edge_state:
+          type: string
+          title: Current Edge State
+          default: idle
+        frames_ok:
+          type: integer
+          title: Frames Ok
+          default: 0
+        frames_bad:
+          type: integer
+          title: Frames Bad
+          default: 0
+        last_boot_id:
+          type: integer
+          title: Last Boot Id
+          default: 0
+        last_evt_seq:
+          type: integer
+          title: Last Evt Seq
+          default: 0
+        last_heartbeat_at:
+          anyOf:
+            - type: string
+            - type: null
+          title: Last Heartbeat At
+      type: object
+      required:
+        - device_id
+      title: DeviceDetailOut
+    DeviceListResponse:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/DeviceOut"
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+            - type: string
+            - type: null
+          title: Next Cursor
+      type: object
+      required:
+        - items
+      title: DeviceListResponse
+    DeviceOut:
+      properties:
+        device_id:
+          type: string
+          title: Device Id
+        elder_id:
+          anyOf:
+            - type: string
+            - type: null
+          title: Elder Id
+        online:
+          type: boolean
+          title: Online
+          default: false
+        wearable_link:
+          type: boolean
+          title: Wearable Link
+          default: true
+        fpga_ok:
+          type: boolean
+          title: Fpga Ok
+          default: true
+        oled_ok:
+          type: boolean
+          title: Oled Ok
+          default: true
+        sd_ok:
+          type: boolean
+          title: Sd Ok
+          default: true
+        csi_mode:
+          type: string
+          title: Csi Mode
+          default: stub
+        fw_version:
+          type: string
+          title: Fw Version
+          default: ""
+        current_edge_state:
+          type: string
+          title: Current Edge State
+          default: idle
+      type: object
+      required:
+        - device_id
+      title: DeviceOut
+    ElderCard:
+      properties:
+        elder_id:
+          type: string
+          title: Elder Id
+        display_name:
+          type: string
+          title: Display Name
+        age:
+          anyOf:
+            - type: integer
+            - type: null
+          title: Age
+        living_mode:
+          type: string
+          title: Living Mode
+        device_id:
+          anyOf:
+            - type: string
+            - type: null
+          title: Device Id
+        device_online:
+          type: boolean
+          title: Device Online
+          default: false
+        wearable_link:
+          type: boolean
+          title: Wearable Link
+          default: true
+        current_edge_state:
+          type: string
+          title: Current Edge State
+          default: idle
+        last_acc_peak_g:
+          anyOf:
+            - type: number
+            - type: null
+          title: Last Acc Peak G
+        active_incident_id:
+          anyOf:
+            - type: string
+            - type: null
+          title: Active Incident Id
+        last_seen_at:
+          anyOf:
+            - type: string
+            - type: null
+          title: Last Seen At
+      type: object
+      required:
+        - elder_id
+        - display_name
+        - living_mode
+      title: ElderCard
+    ElderListResponse:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/ElderCard"
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+            - type: string
+            - type: null
+          title: Next Cursor
+      type: object
+      required:
+        - items
+      title: ElderListResponse
+    EventsIngestResult:
+      properties:
+        accepted:
+          items:
+            type: string
+          type: array
+          title: Accepted
+        duplicates:
+          items:
+            type: string
+          type: array
+          title: Duplicates
+        rejected:
+          items:
+            $ref: "#/components/schemas/RejectedItem"
+          type: array
+          title: Rejected
+        server_time:
+          type: string
+          title: Server Time
+      type: object
+      required:
+        - accepted
+        - duplicates
+        - rejected
+        - server_time
+      title: EventsIngestResult
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: "#/components/schemas/ValidationError"
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    IncidentListResponse:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/IncidentOut"
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+            - type: string
+            - type: null
+          title: Next Cursor
+      type: object
+      required:
+        - items
+      title: IncidentListResponse
+    IncidentOut:
+      properties:
+        incident_id:
+          type: string
+          title: Incident Id
+        elder_id:
+          type: string
+          title: Elder Id
+        device_id:
+          type: string
+          title: Device Id
+        event_id:
+          type: string
+          title: Event Id
+        source:
+          type: string
+          title: Source
+        care_status:
+          type: string
+          title: Care Status
+        edge_status:
+          type: string
+          title: Edge Status
+        peak_acc_g:
+          type: number
+          title: Peak Acc G
+        confirm_latency_ms:
+          type: integer
+          title: Confirm Latency Ms
+        impact_at:
+          type: string
+          title: Impact At
+        confirmed_at:
+          type: string
+          title: Confirmed At
+        has_clip:
+          type: boolean
+          title: Has Clip
+        created_at:
+          type: string
+          title: Created At
+        updated_at:
+          type: string
+          title: Updated At
+        interpretation:
+          anyOf:
+            - $ref: "#/components/schemas/InterpretationSummary"
+            - type: null
+      type: object
+      required:
+        - incident_id
+        - elder_id
+        - device_id
+        - event_id
+        - source
+        - care_status
+        - edge_status
+        - peak_acc_g
+        - confirm_latency_ms
+        - impact_at
+        - confirmed_at
+        - has_clip
+        - created_at
+        - updated_at
+      title: IncidentOut
+    InterpretationOut:
+      properties:
+        status:
+          type: string
+          title: Status
+        severity:
+          type: string
+          title: Severity
+        headline:
+          type: string
+          title: Headline
+        narrative:
+          type: string
+          title: Narrative
+        risk_factors:
+          items:
+            type: string
+          type: array
+          title: Risk Factors
+          default: []
+        recommended_actions:
+          items:
+            $ref: "#/components/schemas/RecommendedAction"
+          type: array
+          title: Recommended Actions
+          default: []
+        caregiver_brief:
+          type: string
+          title: Caregiver Brief
+        family_notice:
+          type: string
+          title: Family Notice
+        model_meta:
+          additionalProperties: true
+          type: object
+          title: Model Meta
+          default: {}
+      type: object
+      required:
+        - status
+        - severity
+        - headline
+        - narrative
+        - caregiver_brief
+        - family_notice
+      title: InterpretationOut
+    InterpretationSummary:
+      properties:
+        status:
+          type: string
+          title: Status
+        severity:
+          type: string
+          title: Severity
+        headline:
+          type: string
+          title: Headline
+        is_fallback:
+          type: boolean
+          title: Is Fallback
+          default: false
+      type: object
+      required:
+        - status
+        - severity
+        - headline
+      title: InterpretationSummary
+    LoginRequest:
+      properties:
+        username:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Username
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Password
+      additionalProperties: false
+      type: object
+      required:
+        - username
+        - password
+      title: LoginRequest
+    NotificationListResponse:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/NotificationOut"
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+            - type: string
+            - type: null
+          title: Next Cursor
+      type: object
+      required:
+        - items
+      title: NotificationListResponse
+    NotificationOut:
+      properties:
+        notification_id:
+          type: string
+          title: Notification Id
+        incident_id:
+          type: string
+          title: Incident Id
+        headline:
+          type: string
+          title: Headline
+        family_notice:
+          type: string
+          title: Family Notice
+        read_at:
+          anyOf:
+            - type: string
+            - type: null
+          title: Read At
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+        - notification_id
+        - incident_id
+        - headline
+        - family_notice
+        - created_at
+      title: NotificationOut
+    RecommendedAction:
+      properties:
+        priority:
+          type: integer
+          title: Priority
+        action:
+          type: string
+          title: Action
+        detail:
+          type: string
+          title: Detail
+      type: object
+      required:
+        - priority
+        - action
+        - detail
+      title: RecommendedAction
+    RegenerateResponse:
+      properties:
+        incident_id:
+          type: string
+          title: Incident Id
+        status:
+          type: string
+          title: Status
+          default: regenerate_queued
+      type: object
+      required:
+        - incident_id
+      title: RegenerateResponse
+    RejectedItem:
+      properties:
+        event_id:
+          type: string
+          title: Event Id
+        code:
+          type: string
+          title: Code
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+        - event_id
+        - code
+        - reason
+      title: RejectedItem
+    TelemetryPointOut:
+      properties:
+        ts:
+          type: string
+          title: Ts
+        acc_g:
+          items:
+            type: number
+          type: array
+          title: Acc G
+        acc_peak_g:
+          type: number
+          title: Acc Peak G
+        gyro_peak_dps:
+          type: number
+          title: Gyro Peak Dps
+        csi_var:
+          type: integer
+          title: Csi Var
+        state:
+          type: integer
+          title: State
+      type: object
+      required:
+        - ts
+        - acc_g
+        - acc_peak_g
+        - gyro_peak_dps
+        - csi_var
+        - state
+      title: TelemetryPointOut
+    TelemetryResponse:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/TelemetryPointOut"
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+            - type: string
+            - type: null
+          title: Next Cursor
+      type: object
+      required:
+        - items
+      title: TelemetryResponse
+    TimelineEntry:
+      properties:
+        ts:
+          type: string
+          title: Ts
+        actor_type:
+          type: string
+          enum:
+            - edge
+            - cloud
+            - ai
+            - human
+          title: Actor Type
+        event:
+          type: string
+          title: Event
+        summary:
+          type: string
+          title: Summary
+      type: object
+      required:
+        - ts
+        - actor_type
+        - event
+        - summary
+      title: TimelineEntry
+    TimelineMetrics:
+      properties:
+        edge_confirm_latency_ms:
+          anyOf:
+            - type: number
+            - type: null
+          title: Edge Confirm Latency Ms
+        edge_to_cloud_ingest_ms:
+          anyOf:
+            - type: number
+            - type: null
+          title: Edge To Cloud Ingest Ms
+        ingest_to_ai_ready_ms:
+          anyOf:
+            - type: number
+            - type: null
+          title: Ingest To Ai Ready Ms
+        confirm_to_family_notified_ms:
+          anyOf:
+            - type: number
+            - type: null
+          title: Confirm To Family Notified Ms
+      type: object
+      title: TimelineMetrics
+    TimelineResponse:
+      properties:
+        incident_id:
+          type: string
+          title: Incident Id
+        metrics:
+          $ref: "#/components/schemas/TimelineMetrics"
+        entries:
+          items:
+            $ref: "#/components/schemas/TimelineEntry"
+          type: array
+          title: Entries
+      type: object
+      required:
+        - incident_id
+        - metrics
+        - entries
+      title: TimelineResponse
+    TokenResponse:
+      properties:
+        access_token:
+          type: string
+          title: Access Token
+        token_type:
+          type: string
+          title: Token Type
+          default: bearer
+        expires_in:
+          type: integer
+          title: Expires In
+        user:
+          $ref: "#/components/schemas/UserOut"
+      type: object
+      required:
+        - access_token
+        - expires_in
+        - user
+      title: TokenResponse
+    UserOut:
+      properties:
+        user_id:
+          type: string
+          title: User Id
+        role:
+          type: string
+          title: Role
+        display_name:
+          type: string
+          title: Display Name
+        bound_elder_ids:
+          items:
+            type: string
+          type: array
+          title: Bound Elder Ids
+          default: []
+      type: object
+      required:
+        - user_id
+        - role
+        - display_name
+      title: UserOut
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+              - type: string
+              - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+        - loc
+        - msg
+        - type
+      title: ValidationError

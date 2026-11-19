@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SilverWatch WebSocket Messages",
+  "description": "云端后端 ↔ 前端 WebSocket 上下行消息契约（接口协议规范 §2.4）",
+  "definitions": {
+    "subscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "topics"],
+      "properties": {
+        "op": { "const": "subscribe" },
+        "topics": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "enum": ["elder:{elder_id}", "incidents", "devices", "me:notifications"]
+          }
+        }
+      }
+    },
+    "ping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": { "op": { "const": "ping" } }
+    },
+    "serverMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "topic", "ts", "data"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "ws.subscribed", "ws.pong",
+            "telemetry.batch", "device.status.changed",
+            "incident.suspected", "incident.created", "incident.updated",
+            "incident.ai_ready", "notification.created"
+          ]
+        },
+        "topic": { "type": "string" },
+        "ts": { "type": "string", "description": "ISO 8601 (+08:00)" },
+        "data": { "type": "object" }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/definitions/subscribe" },
+    { "$ref": "#/definitions/ping" },
+    { "$ref": "#/definitions/serverMessage" }
+  ]
+}

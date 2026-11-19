@@ -26,6 +26,16 @@ dist/
 .eggs/
 wheels/
 pip-wheel-metadata/
+pip-log.txt
+# pip isolated-build leftovers (Windows)
+pip-unpack-*/
+pip-ephem-wheel-cache-*/
+pip-install-*/
+pip-build-env-*/
+pip-build-tracker-*/
+pip-modern-metadata-*/
+# pytest temp DB dirs
+sw_test_*/
 .venv/
 venv/
 env/
@@ -71,6 +81,11 @@ logs/
 *.seed
 *.pid.lock
 pids/
+
+# ---------- 本地 SQLite 数据库（backend 默认开发库） ----------
+*.db
+*.db-wal
+*.db-shm
 
 # ---------- Docker 本地覆盖 ----------
 docker-compose.override.yml

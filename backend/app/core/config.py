@@ -1,0 +1,44 @@
+"""应用配置：全部环境变量驱动，平台无关。"""
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "SilverWatch Backend"
+    env: str = "dev"
+
+    # 数据层（连接串即抽象：SQLite/MySQL/任何托管实例）
+    database_url: str = "sqlite+aiosqlite:///./silverwatch.db"
+    redis_url: str = "fakeredis://"
+
+    # JWT
+    jwt_secret: str = "dev-secret-change-me"
+    jwt_algorithm: str = "HS256"
+    jwt_expires_s: int = 86400
+
+    # 大模型（OpenAI Compatible API，厂商无关）
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+    llm_timeout_s: float = 4.0
+
+    # 演示控制
+    demo_max_concurrent: int = 3
+    public_base_url: str = "http://127.0.0.1:8000"
+    demo_device_token: str = "dev-token-bs-replay01"
+
+    # 种子
+    seed_password: str = "demo1234"
+
+    # 心跳在线 TTL（秒）
+    heartbeat_ttl_s: int = 30
+    # 单批事件上限
+    ingest_max_batch: int = 100
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

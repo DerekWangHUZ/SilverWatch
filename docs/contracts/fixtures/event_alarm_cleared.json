@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "event",
+  "device_id": "bs-a1b2c3",
+  "boot_id": 42,
+  "source": "live",
+  "device_ts_ms": 1850000,
+  "occurred_at": "2026-12-03T10:21:22.000+08:00",
+  "time_quality": "anchored",
+  "bridge_observed_at": "2026-12-03T10:21:22.020+08:00",
+  "body": {
+    "event_id": "bs-a1b2c3:42:18",
+    "evt_seq": 18,
+    "type": "alarm.cleared",
+    "replayed_after_outage": false,
+    "payload": {
+      "to_state": "walk",
+      "alarm_duration_ms": 15433,
+      "clear_reason": "auto_getup",
+      "related_confirmed_event_id": "bs-a1b2c3:42:17"
+    }
+  }
+}

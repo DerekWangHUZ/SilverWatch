@@ -1,0 +1,85 @@
+"""初始化数据库：建表 + 种子数据（演示老人/设备/三角色账号）。
+
+用法：python scripts/init_db.py
+- dev 环境（默认）启动时也会自动建表；本脚本额外写入种子数据；
+- 生产首次部署：先 alembic upgrade head（或本脚本建表），再执行种子。
+"""
+import asyncio
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.core.security import device_token_hash, hash_password
+from app.db.base import get_engine, init_engine, session_scope
+from app.models.entities import Base, Device, Elder, User
+
+
+async def main() -> None:
+    s = get_settings()
+    init_engine(s.database_url)
+    async with get_engine().begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with session_scope() as session:
+        # 老人档案（先 flush：devices.elder_id 外键依赖）
+        elders = {
+            "eld_demo_01": ("张奶奶（演示档案）", 78, "居家独居"),
+            "eld_demo_02": ("李爷爷（演示档案）", 75, "居家独居"),
+        }
+        for elder_id, (name, age, mode) in elders.items():
+            exists = (await session.execute(
+                select(Elder).where(Elder.elder_id == elder_id)
+            )).scalar_one_or_none()
+            if exists is None:
+                session.add(Elder(elder_id=elder_id, display_name=name, age=age, living_mode=mode))
+        await session.flush()
+
+        # 边缘设备（Device Token 只存哈希）
+        devices = {
+            "bs-replay01": ("eld_demo_01", s.demo_device_token),
+            "bs-a1b2c3": ("eld_demo_02", "dev-token-bs-a1b2c3"),
+        }
+        for device_id, (elder_id, token) in devices.items():
+            exists = (await session.execute(
+                select(Device).where(Device.device_id == device_id)
+            )).scalar_one_or_none()
+            if exists is None:
+                session.add(Device(
+                    device_id=device_id,
+                    elder_id=elder_id,
+                    token_hash=device_token_hash(token),
+                    fw_version="sw-bs-1.0.0",
+                ))
+
+        # 三角色演示账号
+        users = [
+            ("caregiver_demo", "caregiver", "值班照护员-李", []),
+            ("family_demo", "family", "家属-王", ["eld_demo_01"]),
+            ("family_demo2", "family", "家属-赵", ["eld_demo_02"]),
+            ("demo", "demo", "评委演示", []),
+        ]
+        for username, role, display, bound in users:
+            exists = (await session.execute(
+                select(User).where(User.username == username)
+            )).scalar_one_or_none()
+            if exists is None:
+                session.add(User(
+                    user_id=f"usr_{username}",
+                    username=username,
+                    password_hash=hash_password(s.seed_password),
+                    role=role,
+                    display_name=display,
+                    bound_elder_ids=bound,
+                ))
+
+        await session.commit()
+    print("数据库初始化完成：表结构 + 种子数据（caregiver_demo / family_demo / demo，"
+          f"密码均为 {s.seed_password}）")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

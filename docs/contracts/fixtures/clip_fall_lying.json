@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "clip",
+  "device_id": "bs-a1b2c3",
+  "boot_id": 42,
+  "source": "live",
+  "device_ts_ms": 1828050,
+  "occurred_at": "2026-12-03T10:21:00.995+08:00",
+  "time_quality": "anchored",
+  "body": {
+    "event_id": "bs-a1b2c3:42:17",
+    "rate_hz": 50,
+    "scale": { "acc_lsb_per_g": 2048.0, "gyro_lsb_per_dps": 16.384 },
+    "impact_index": 250,
+    "confirm_index": 326,
+    "columns": ["Timestamp_ms", "Seq", "AccX", "AccY", "AccZ", "GyroX", "GyroY", "GyroZ", "CSI_Variance", "State"],
+    "rows": [
+      [1828050, 12200, 102, -245, 2028, 12, -8, 5, 0, 1],
+      [1828070, 12201, 118, -230, 2010, 15, -10, 6, 0, 1],
+      [1828090, 12202, 3891, -2662, 5324, 4027, -2949, 1966, 0, 2]
+    ]
+  }
+}

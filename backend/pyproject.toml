@@ -1,0 +1,41 @@
+[project]
+name = "silverwatch-backend"
+version = "0.1.0"
+description = "SilverWatch（银龄守望）云后端：Ingest 管线 + 双轨工单 + 大模型事件解读 + WebSocket 推送"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "websockets>=12",
+    "sqlalchemy[asyncio]>=2.0",
+    "aiomysql>=0.2",
+    "aiosqlite>=0.20",
+    "alembic>=1.13",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "redis>=5.0",
+    "openai>=1.30",
+    "pyjwt>=2.8",
+    "bcrypt>=4.1",
+    "python-ulid>=2.6",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "fakeredis>=2.23",
+    "asgi-lifespan>=2.1",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*", "replay*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
