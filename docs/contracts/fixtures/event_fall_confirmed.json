@@ -1,0 +1,29 @@
+{
+  "v": 1,
+  "kind": "event",
+  "device_id": "bs-a1b2c3",
+  "boot_id": 42,
+  "source": "live",
+  "device_ts_ms": 1834567,
+  "occurred_at": "2026-12-03T10:21:07.512+08:00",
+  "time_quality": "anchored",
+  "bridge_observed_at": "2026-12-03T10:21:07.540+08:00",
+  "body": {
+    "event_id": "bs-a1b2c3:42:17",
+    "evt_seq": 17,
+    "type": "fall.confirmed",
+    "replayed_after_outage": false,
+    "payload": {
+      "from_state": "fall_pending",
+      "impact_ts_ms": 1833050,
+      "confirm_ts_ms": 1834567,
+      "confirm_latency_ms": 1517,
+      "peak_acc_g": 3.42,
+      "still_window_ms": 1500,
+      "still_duration_ms": 1517,
+      "posture_gate": { "status": "disabled", "angle_deg": null },
+      "csi": { "mode": "stub", "judge_enabled": false, "variance": 0 },
+      "local_snapshot": { "triggered": true, "storage": "wearable_psram_only" }
+    }
+  }
+}

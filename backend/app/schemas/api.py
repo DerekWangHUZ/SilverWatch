@@ -1,0 +1,250 @@
+"""云端后端 ↔ 前端 REST 契约模型（§2.2–§2.3）。"""
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+FORBID = ConfigDict(extra="forbid")
+
+
+# ---------- 认证（§2.3.1） ----------
+
+class LoginRequest(BaseModel):
+    model_config = FORBID
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserOut(BaseModel):
+    user_id: str
+    role: str
+    display_name: str
+    bound_elder_ids: list[str] = []
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserOut
+
+
+# ---------- 老人与设备（§2.3.2） ----------
+
+class ElderCard(BaseModel):
+    elder_id: str
+    display_name: str
+    age: int | None = None
+    living_mode: str
+    device_id: str | None = None
+    device_online: bool = False
+    wearable_link: bool = True
+    current_edge_state: str = "idle"
+    last_acc_peak_g: float | None = None
+    active_incident_id: str | None = None
+    last_seen_at: str | None = None
+
+
+class ElderListResponse(BaseModel):
+    items: list[ElderCard]
+    next_cursor: str | None = None
+
+
+class DeviceOut(BaseModel):
+    device_id: str
+    elder_id: str | None = None
+    online: bool = False
+    wearable_link: bool = True
+    fpga_ok: bool = True
+    oled_ok: bool = True
+    sd_ok: bool = True
+    csi_mode: str = "stub"
+    fw_version: str = ""
+    current_edge_state: str = "idle"
+
+
+class DeviceDetailOut(DeviceOut):
+    frames_ok: int = 0
+    frames_bad: int = 0
+    last_boot_id: int = 0
+    last_evt_seq: int = 0
+    last_heartbeat_at: str | None = None
+
+
+class DeviceListResponse(BaseModel):
+    items: list[DeviceOut]
+    next_cursor: str | None = None
+
+
+# ---------- 工单（§2.3.3） ----------
+
+class InterpretationSummary(BaseModel):
+    status: str
+    severity: str
+    headline: str
+    is_fallback: bool = False
+
+
+class IncidentOut(BaseModel):
+    incident_id: str
+    elder_id: str
+    device_id: str
+    event_id: str
+    source: str
+    care_status: str
+    edge_status: str
+    peak_acc_g: float
+    confirm_latency_ms: int
+    impact_at: str
+    confirmed_at: str
+    has_clip: bool
+    created_at: str
+    updated_at: str
+    interpretation: InterpretationSummary | None = None
+
+
+class IncidentListResponse(BaseModel):
+    items: list[IncidentOut]
+    next_cursor: str | None = None
+
+
+class ActionRequest(BaseModel):
+    model_config = FORBID
+    action: Literal["ack", "dispatch", "resolve", "mark_false_alarm"]
+    note: str = Field(default="", max_length=2000)
+
+
+class ActionRecordOut(BaseModel):
+    action_id: str
+    action: str
+    actor_name: str
+    note: str
+    created_at: str
+
+
+class ActionResponse(BaseModel):
+    incident_id: str
+    care_status: str
+    edge_status: str
+    action_record: ActionRecordOut
+
+
+class TimelineEntry(BaseModel):
+    ts: str
+    actor_type: Literal["edge", "cloud", "ai", "human"]
+    event: str
+    summary: str
+
+
+class TimelineMetrics(BaseModel):
+    edge_confirm_latency_ms: float | None = None
+    edge_to_cloud_ingest_ms: float | None = None
+    ingest_to_ai_ready_ms: float | None = None
+    confirm_to_family_notified_ms: float | None = None
+
+
+class TimelineResponse(BaseModel):
+    incident_id: str
+    metrics: TimelineMetrics
+    entries: list[TimelineEntry]
+
+
+# ---------- AI 解读（§2.2.3 / §2.3.4） ----------
+
+class RecommendedAction(BaseModel):
+    priority: int
+    action: str
+    detail: str
+
+
+class InterpretationOut(BaseModel):
+    status: str
+    severity: str
+    headline: str
+    narrative: str
+    risk_factors: list[str] = []
+    recommended_actions: list[RecommendedAction] = []
+    caregiver_brief: str
+    family_notice: str
+    model_meta: dict = {}
+
+
+class RegenerateResponse(BaseModel):
+    incident_id: str
+    status: str = "regenerate_queued"
+
+
+# ---------- 遥测与回放（§2.3.5） ----------
+
+class TelemetryPointOut(BaseModel):
+    ts: str
+    acc_g: list[float]
+    acc_peak_g: float
+    gyro_peak_dps: float
+    csi_var: int
+    state: int
+
+
+class TelemetryResponse(BaseModel):
+    items: list[TelemetryPointOut]
+    next_cursor: str | None = None
+
+
+class ClipResponse(BaseModel):
+    incident_id: str
+    event_id: str
+    rate_hz: int
+    sample_count: int
+    impact_index: int
+    confirm_index: int
+    t_rel_ms: list[float]
+    acc_x_g: list[float]
+    acc_y_g: list[float]
+    acc_z_g: list[float]
+    acc_mag_g: list[float]
+    gyro_x_dps: list[float]
+    gyro_y_dps: list[float]
+    gyro_z_dps: list[float]
+    state: list[int]
+
+
+# ---------- 通知（§2.3.6） ----------
+
+class NotificationOut(BaseModel):
+    notification_id: str
+    incident_id: str
+    headline: str
+    family_notice: str
+    read_at: str | None = None
+    created_at: str
+
+
+class NotificationListResponse(BaseModel):
+    items: list[NotificationOut]
+    next_cursor: str | None = None
+
+
+# ---------- 演示控制（§2.3.7） ----------
+
+class DemoScenarioOut(BaseModel):
+    scenario_id: str
+    title: str
+    duration_s: float
+    description: str
+
+
+class DemoScenarioListResponse(BaseModel):
+    items: list[DemoScenarioOut]
+
+
+class DemoRunRequest(BaseModel):
+    model_config = FORBID
+    scenario_id: str
+    elder_id: str = "eld_demo_01"
+    speed: float = Field(default=1.0, gt=0, le=20)
+    simulate_outage: bool = False
+
+
+class DemoRunOut(BaseModel):
+    run_id: str
+    status: str
+    device_id: str

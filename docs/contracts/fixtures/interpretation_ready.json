@@ -1,0 +1,23 @@
+{
+  "status": "ready",
+  "severity": "high",
+  "headline": "跌倒确认后未见起身活动，需尽快联络核实",
+  "narrative": "可穿戴设备检测到 3.42g 冲击，经 1517ms 静止确认窗判定跌倒成立。截至目前未检测到起身活动，现场声光告警仍在锁存，需要人工介入确认。",
+  "risk_factors": [
+    "冲击峰值 3.42g (>3.0g)",
+    "1517ms 确认窗内无起身迹象"
+  ],
+  "recommended_actions": [
+    { "priority": 1, "action": "电话联络老人", "detail": "确认老人意识与受伤情况" },
+    { "priority": 2, "action": "安排就近人员上门", "detail": "电话无人接听或老人自述不适时，安排上门查看" }
+  ],
+  "caregiver_brief": "跌倒已确认且未见起身，请尽快电话联络老人并视情况安排上门。",
+  "family_notice": "设备检测到老人发生跌倒，目前未检测到起身活动。照护人员正在联络核实，请您留意后续通知。",
+  "model_meta": {
+    "provider": "api.modelarts-maas.com",
+    "model": "glm-5.3",
+    "prompt_version": "v1",
+    "latency_ms": 1840,
+    "is_fallback": false
+  }
+}
