@@ -844,6 +844,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/ws/ticket:
+    post:
+      tags:
+        - ws
+      summary: Create Ws Ticket
+      operationId: create_ws_ticket_api_v1_ws_ticket_post
+      parameters:
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WsTicketResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
   /healthz:
     get:
       tags:
@@ -1677,3 +1705,17 @@ components:
         - msg
         - type
       title: ValidationError
+    WsTicketResponse:
+      properties:
+        ticket:
+          type: string
+          title: Ticket
+        expires_in:
+          type: integer
+          title: Expires In
+      type: object
+      required:
+        - ticket
+        - expires_in
+      title: WsTicketResponse
+      description: "WS 连接一次性票据：浏览器握手以 ?ticket= 携带，用后即焚。"

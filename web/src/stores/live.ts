@@ -26,7 +26,10 @@ export const useLive = defineStore('live', () => {
       // distinguish an expired JWT from a temporary transport failure.
       await api.me(signal)
       signal.throwIfAborted()
-      return new WebSocket(socketUrl(session.token)) as unknown as Wire
+      // 一次性短时票据换发：长期 JWT 不进 WS 握手 URL
+      const { ticket } = await api.wsTicket(signal)
+      signal.throwIfAborted()
+      return new WebSocket(socketUrl(ticket)) as unknown as Wire
     },
     topics,
     snapshot: async signal => {

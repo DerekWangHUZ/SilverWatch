@@ -83,6 +83,7 @@ const incidentPath = (incident_id: string) => ({ incident_id })
 export const api = {
   login: (body: Credentials) => request('/api/v1/auth/login', 'post', {}, body),
   me: (signal?: AbortSignal) => request('/api/v1/me', 'get', { signal }),
+  wsTicket: (signal?: AbortSignal) => request('/api/v1/ws/ticket', 'post', { signal }),
   elders: (signal?: AbortSignal) => request('/api/v1/elders', 'get', { signal }),
   elder: (id: string, signal?: AbortSignal) => request('/api/v1/elders/{elder_id}', 'get', { path: elderPath(id), signal }),
   devices: (signal?: AbortSignal) => request('/api/v1/devices', 'get', { signal }),

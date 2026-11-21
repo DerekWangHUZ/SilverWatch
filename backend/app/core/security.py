@@ -42,3 +42,8 @@ def decode_access_token(token: str) -> dict:
 def device_token_hash(token: str) -> str:
     """Device Token 只存哈希，不落明文。"""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def ws_ticket_hash(ticket: str) -> str:
+    """WS 一次性票据只存哈希，不落明文。"""
+    return hashlib.sha256(ticket.encode("utf-8")).hexdigest()

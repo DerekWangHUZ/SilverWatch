@@ -28,6 +28,12 @@ class TokenResponse(BaseModel):
     user: UserOut
 
 
+class WsTicketResponse(BaseModel):
+    """WS 连接一次性票据：浏览器握手以 ?ticket= 携带，用后即焚。"""
+    ticket: str
+    expires_in: int
+
+
 # ---------- 老人与设备（§2.3.2） ----------
 
 class ElderCard(BaseModel):

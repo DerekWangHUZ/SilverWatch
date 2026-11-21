@@ -76,19 +76,23 @@ async def _start_seeded_server():
     return srv
 
 
-async def _login(base_url: str, username: str) -> str:
+async def _login_and_ticket(base_url: str, username: str) -> str:
+    """登录并换发 WS 一次性票据。"""
     async with httpx.AsyncClient(base_url=base_url) as c:
         r = await c.post("/api/v1/auth/login",
                          json={"username": username, "password": SEED_PASSWORD})
         assert r.status_code == 200, r.text
-        return r.json()["access_token"]
+        r = await c.post("/api/v1/ws/ticket",
+                         headers={"Authorization": f"Bearer {r.json()['access_token']}"})
+        assert r.status_code == 200, r.text
+        return r.json()["ticket"]
 
 
 async def test_ws_subscribe_and_incident_created_push():
     srv = await _start_seeded_server()
     try:
-        token = await _login(srv.base_url, "caregiver_demo")
-        async with websockets.connect(f"{srv.ws_url}/api/v1/ws?token={token}") as ws:
+        ticket = await _login_and_ticket(srv.base_url, "caregiver_demo")
+        async with websockets.connect(f"{srv.ws_url}/api/v1/ws?ticket={ticket}") as ws:
             await ws.send(json.dumps({"op": "subscribe",
                                       "topics": ["incidents", "elder:eld_demo_02"]}))
             ack = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -117,8 +121,8 @@ async def test_ws_subscribe_and_incident_created_push():
 async def test_ws_family_topic_isolation():
     srv = await _start_seeded_server()
     try:
-        token = await _login(srv.base_url, "family_demo")
-        async with websockets.connect(f"{srv.ws_url}/api/v1/ws?token={token}") as ws:
+        ticket = await _login_and_ticket(srv.base_url, "family_demo")
+        async with websockets.connect(f"{srv.ws_url}/api/v1/ws?ticket={ticket}") as ws:
             await ws.send(json.dumps({"op": "subscribe",
                                       "topics": ["elder:eld_demo_02", "me:notifications"]}))
             ack = json.loads(await asyncio.wait_for(ws.recv(), 5))

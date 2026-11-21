@@ -96,6 +96,9 @@ async def elder_detail(elder_id: str, user: CurrentUser, db: DbDep) -> ElderCard
 @router.get("/devices", response_model=DeviceListResponse)
 async def list_devices(user: CurrentUser, db: DbDep) -> DeviceListResponse:
     devices = (await db.execute(select(Device).order_by(Device.device_id))).scalars().all()
+    if user.role == "family":
+        allowed = set(user.bound_elder_ids or [])
+        devices = [d for d in devices if d.elder_id and d.elder_id in allowed]
     items = [
         DeviceOut(
             device_id=d.device_id,
@@ -121,6 +124,7 @@ async def device_detail(device_id: str, user: CurrentUser, db: DbDep) -> DeviceD
     )).scalar_one_or_none()
     if d is None:
         raise problem_404("设备不存在")
+    ensure_elder_access(user, d.elder_id)
     return DeviceDetailOut(
         device_id=d.device_id,
         elder_id=d.elder_id,

@@ -14,9 +14,10 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api import auth, demo, elders, incidents, ingest, notifications, ws
+from app.api import auth, demo, elders, incidents, ingest, notifications, ws, ws_ticket
 from app.core.config import get_settings
 from app.core.errors import ApiProblem
+from app.core.log_redact import install_access_log_redaction
 from app.core.redis import close_redis, init_redis
 from app.db.base import get_engine, init_engine
 from app.models.entities import Base
@@ -35,6 +36,7 @@ active_app: FastAPI | None = None
 async def lifespan(app: FastAPI):
     global active_app
     active_app = app
+    install_access_log_redaction()
     s = get_settings()
     init_engine(s.database_url)
     if s.env != "prod":
@@ -93,7 +95,8 @@ def create_app() -> FastAPI:
         )
 
     for router in (auth.router, elders.router, incidents.router,
-                   notifications.router, demo.router, ingest.router, ws.router):
+                   notifications.router, demo.router, ingest.router,
+                   ws_ticket.router, ws.router):
         app.include_router(router, prefix="/api/v1")
 
     @app.get("/healthz", tags=["meta"])

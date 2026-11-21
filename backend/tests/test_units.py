@@ -1,6 +1,25 @@
-"""单元测试：隐私扫描与 clip 换算。"""
+"""单元测试：隐私扫描、clip 换算与访问日志脱敏。"""
+from app.core.log_redact import QuerySecretRedactFilter, redact_query_secrets
 from app.services.clip_convert import convert_clip
 from app.services.privacy import scan_privacy
+
+
+def test_redact_query_secrets_token_and_ticket():
+    line = 'GET /api/v1/ws?ticket=abc123&x=1 HTTP/1.1 101'
+    assert redact_query_secrets(line) == 'GET /api/v1/ws?ticket=[REDACTED]&x=1 HTTP/1.1 101'
+    line = 'GET /api/v1/ws?token=eyJhbGciOi.J9.sig HTTP/1.1'
+    assert redact_query_secrets(line) == 'GET /api/v1/ws?token=[REDACTED] HTTP/1.1'
+    assert redact_query_secrets('no secrets here') == 'no secrets here'
+
+
+def test_log_filter_redacts_formatted_message():
+    import logging
+
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, __file__, 1,
+        'GET /api/v1/ws?ticket=%s HTTP/1.1 101', ("secret-value",), None)
+    assert QuerySecretRedactFilter().filter(record) is True
+    assert record.getMessage() == 'GET /api/v1/ws?ticket=[REDACTED] HTTP/1.1 101'
 
 
 def test_scan_privacy_key_blacklist():

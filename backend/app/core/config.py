@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expires_s: int = 86400
 
+    # WS 一次性连接票据（用后即焚，Redis 只存哈希）
+    ws_ticket_ttl_s: int = 60
+
     # 大模型（OpenAI Compatible API，厂商无关）
     llm_base_url: str = ""
     llm_api_key: str = ""

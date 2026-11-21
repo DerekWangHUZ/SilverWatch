@@ -91,18 +91,30 @@ silverwatch.example.com {
 }
 ```
 
-Nginx 关键配置（WebSocket 升级头必须保留）：
+Nginx 关键配置（WebSocket 升级头必须保留；访问日志只记路径不记查询串，
+避免 WS 握手 URL 中的 ticket 凭据落盘）：
 
 ```nginx
-location / {
-    proxy_pass http://127.0.0.1:8000;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_read_timeout 3600s;   # WS 长连接
+log_format  main  '$remote_addr - $remote_user [$time_local] '
+                  '"$request_method $uri $server_protocol" $status '
+                  '$body_bytes_sent "$http_referer" "$http_user_agent"';
+
+server {
+    access_log /var/log/nginx/silverwatch.access.log main;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 3600s;   # WS 长连接
+    }
 }
 ```
+
+Caddy 默认访问日志不含查询串；如自定义日志格式，同样只使用 `{http.request.uri_path}`
+而非完整 URI。后端应用层访问日志已内置 `token=` / `ticket=` 参数值脱敏过滤器。
 
 ## 六、目标平台差异说明
 
@@ -121,7 +133,8 @@ location / {
 4. `POST /api/v1/demo/runs`（`fall_lying`）→ 轮询 `GET /api/v1/incidents` 出现 `care_status=open, edge_status=alarming` 工单
 5. `GET /api/v1/incidents/{id}/interpretation` → `status=ready`（配置了 LLM）或 `fallback`（未配置）
 6. `GET /api/v1/incidents/{id}/clip` → 50Hz 物理量列式数据
-7. WS 连接 `wss://<域名>/api/v1/ws?token=<JWT>` 订阅 `incidents`，重放时收到 `incident.created`
+7. WS 连接：先 `POST /api/v1/ws/ticket`（带 JWT Bearer 头）换发一次性票据，
+   再连 `wss://<域名>/api/v1/ws?ticket=<票据>` 订阅 `incidents`，重放时收到 `incident.created`
 
 ## 八、回滚
 

@@ -34,6 +34,7 @@
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 任意 **OpenAI Compatible API** 端点（华为云 MaaS / DeepSeek 官方 / 本地 vLLM 等）。留空时解读自动走规则模板 Fallback，链路不受影响 |
 | `LLM_TIMEOUT_S` | 解读超时降级阈值（默认 4s，超时自动 Fallback ≤500ms） |
 | `JWT_SECRET` | 生产环境必须修改 |
+| `WS_TICKET_TTL_S` | WS 握手一次性票据有效期（秒），默认 60；`POST /ws/ticket` 以 JWT 换发，用后即焚 |
 | `PUBLIC_BASE_URL` | 演示重放器回调本服务的地址（反代/容器部署时改为对外地址） |
 | `DEMO_DEVICE_TOKEN` | 演示设备 Device Token（种子写入 devices 表） |
 
@@ -44,9 +45,10 @@ python -m pip install -e ".[dev]"
 python -m pytest tests
 ```
 
-28 个测试覆盖：Ingest 幂等去重与隐私白名单、双轨工单状态机、`Idempotency-Key` 幂等流转、
-family 数据隔离、clip int16→物理量换算、AI 解读（mock 正常 / 超时 / 未配置三分支）、
-WebSocket 订阅扇出与主题隔离（真实 uvicorn 服务器）、演示重放端到端（含断网补传）。
+38 个测试覆盖：Ingest 幂等去重与隐私白名单、双轨工单状态机、`Idempotency-Key` 幂等流转、
+family 数据隔离（REST 与 WS 双侧，含设备接口归属校验与 WS 主题强制授权）、
+clip int16→物理量换算、访问日志凭据脱敏、AI 解读（mock 正常 / 超时 / 未配置三分支）、
+WebSocket 票据鉴权与订阅扇出（真实 uvicorn 服务器）、演示重放端到端（含断网补传）。
 
 ## 数据库迁移
 
