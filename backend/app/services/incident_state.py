@@ -33,6 +33,4 @@ def next_care_status(current: str, action: str) -> str:
 def edge_status_from_clear_reason(reason: str) -> str:
     if reason == "auto_getup":
         return "cleared_auto_getup"
-    if reason == "manual_key":
-        return "cleared_manual_key"
     raise problem_409("INVALID_STATE_TRANSITION", f"未知告警解除原因: {reason}")

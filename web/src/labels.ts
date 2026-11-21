@@ -9,7 +9,7 @@ export const careLabels: Record<string, string> = {
   open: '待确认处置', acknowledged: '已接警', dispatched: '已派单', resolved: '已完成', false_alarm: '已标记误报',
 }
 export const alarmLabels: Record<string, string> = {
-  alarming: '现场告警中', cleared_auto_getup: '起身后解除', cleared_manual_key: '现场按键解除',
+  alarming: '现场告警中', cleared_auto_getup: '起身后解除',
 }
 export const severityLabels: Record<string, string> = { low: '低风险', medium: '中风险', high: '高风险', critical: '紧急' }
 export const aiLabels: Record<string, string> = {

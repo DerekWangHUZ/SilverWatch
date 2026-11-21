@@ -153,7 +153,7 @@ async def test_heartbeat_marks_device_online(client):
         "occurred_at": "2026-12-03T10:21:12.945+08:00", "time_quality": "anchored",
         "body": {
             "uptime_ms": 1840000, "state": "idle", "wearable_link": True,
-            "frames_ok": 91820, "frames_bad": 0, "fpga_ok": True, "oled_ok": True,
+            "frames_ok": 91820, "frames_bad": 0, "oled_ok": True,
             "sd_ok": True, "sd_drop": 0, "csi_mode": "stub",
             "bridge": {"bridge_id": "gw-lab-01", "outbox_pending": 0, "rssi_dbm": -46},
         },

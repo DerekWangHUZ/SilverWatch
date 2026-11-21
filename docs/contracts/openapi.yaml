@@ -1045,10 +1045,6 @@ components:
           type: boolean
           title: Wearable Link
           default: true
-        fpga_ok:
-          type: boolean
-          title: Fpga Ok
-          default: true
         oled_ok:
           type: boolean
           title: Oled Ok
@@ -1127,10 +1123,6 @@ components:
         wearable_link:
           type: boolean
           title: Wearable Link
-          default: true
-        fpga_ok:
-          type: boolean
-          title: Fpga Ok
           default: true
         oled_ok:
           type: boolean

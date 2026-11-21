@@ -39,14 +39,13 @@
     "statusBody": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["uptime_ms", "state", "wearable_link", "frames_ok", "frames_bad", "fpga_ok", "oled_ok", "sd_ok", "sd_drop", "csi_mode"],
+      "required": ["uptime_ms", "state", "wearable_link", "frames_ok", "frames_bad", "oled_ok", "sd_ok", "sd_drop", "csi_mode"],
       "properties": {
         "uptime_ms": { "type": "integer", "minimum": 0 },
         "state": { "enum": ["idle", "walk", "fall_pending", "fall_confirmed"] },
         "wearable_link": { "type": "boolean" },
         "frames_ok": { "type": "integer", "minimum": 0 },
         "frames_bad": { "type": "integer", "minimum": 0 },
-        "fpga_ok": { "type": "boolean" },
         "oled_ok": { "type": "boolean" },
         "sd_ok": { "type": "boolean" },
         "sd_drop": { "type": "integer", "minimum": 0 },

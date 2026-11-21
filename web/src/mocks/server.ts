@@ -49,7 +49,7 @@ function baseline(): State {
   const cases = [
     make('1048', profiles[0], 1.5, 'open', 'alarming', 'fall_lying'),
     make('1047', profiles[1], 23, 'dispatched', 'cleared_auto_getup', 'fall_getup'),
-    make('1046', profiles[2], 28, 'resolved', 'cleared_manual_key', 'fall_lying'),
+    make('1046', profiles[2], 28, 'resolved', 'cleared_auto_getup', 'fall_lying'),
     make('1045', profiles[0], 48, 'resolved', 'cleared_auto_getup', 'fall_getup'),
   ]
   return { cases, notices: cases.map(i => notification(i)), runs: [], points: [], edge: 0, seen: null }
@@ -275,7 +275,7 @@ function handleMockRequest(path: string, options: RequestInit): Response {
     const devices: Device[] = network.map(p => ({
       device_id: p.device_id ?? '', elder_id: p.elder_id, online: p.device_online,
       wearable_link: p.wearable_link, current_edge_state: p.current_edge_state,
-      fpga_ok: true, oled_ok: true, sd_ok: true, csi_mode: 'stub', fw_version: 'mock',
+      oled_ok: true, sd_ok: true, csi_mode: 'stub', fw_version: 'mock',
     }))
     if (!id) return response({ items: devices })
     const device = devices.find(d => d.device_id === id)

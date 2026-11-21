@@ -312,7 +312,6 @@ async def ingest_heartbeat(session: AsyncSession, device: Device, env: StatusEnv
 
     device.current_edge_state = body.state
     device.wearable_link = body.wearable_link
-    device.fpga_ok = body.fpga_ok
     device.oled_ok = body.oled_ok
     device.sd_ok = body.sd_ok
     device.csi_mode = body.csi_mode

@@ -190,7 +190,6 @@ def upgrade() -> None:
     sa.Column('fw_version', sa.String(length=64), nullable=False),
     sa.Column('current_edge_state', sa.String(length=16), nullable=False),
     sa.Column('wearable_link', sa.Boolean(), nullable=False),
-    sa.Column('fpga_ok', sa.Boolean(), nullable=False),
     sa.Column('oled_ok', sa.Boolean(), nullable=False),
     sa.Column('sd_ok', sa.Boolean(), nullable=False),
     sa.Column('csi_mode', sa.String(length=16), nullable=False),

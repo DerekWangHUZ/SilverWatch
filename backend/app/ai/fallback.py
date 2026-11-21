@@ -21,7 +21,7 @@ def build_fallback(features: dict) -> dict:
         headline = "跌倒后老人已自行起身活动，现场告警已解除"
         narrative = (
             f"可穿戴设备检测到 {peak:.2f}g 冲击并经 {confirm_ms}ms 静止确认窗判定跌倒。"
-            f"随后检测到持续起身活动，现场声光告警已自动解除。"
+            f"随后检测到持续起身活动，现场告警已自动解除。"
             f"老人当前已恢复活动，但跌倒原因与身体状况仍需人工确认。"
         )
         risk = [
@@ -40,7 +40,7 @@ def build_fallback(features: dict) -> dict:
         narrative = (
             f"可穿戴设备检测到 {peak:.2f}g 强冲击，随后 {still_ms}ms 持续静止，"
             f"边缘端经 {confirm_ms}ms 确认窗判定跌倒成立。截至目前未检测到起身活动，"
-            f"现场声光告警持续锁存，老人可能无法自行起身。"
+            f"现场告警持续锁存，老人可能无法自行起身。"
         )
         risk = [
             f"冲击峰值 {peak:.2f}g (>3.0g)",
@@ -59,7 +59,7 @@ def build_fallback(features: dict) -> dict:
         headline = "跌倒确认后未见起身活动，需尽快联络核实"
         narrative = (
             f"可穿戴设备检测到 {peak:.2f}g 冲击，经 {confirm_ms}ms 静止确认窗判定跌倒成立。"
-            f"截至目前未检测到起身活动，现场声光告警仍在锁存，需要人工介入确认。"
+            f"截至目前未检测到起身活动，现场告警仍在锁存，需要人工介入确认。"
         )
         risk = [
             f"冲击峰值 {peak:.2f}g (>3.0g)",

@@ -244,7 +244,7 @@ async def _replay(run_id: str, scenario: Scenario, elder_id: str,
             "status", boot_id, 0, _iso(start_wall),
             {
                 "uptime_ms": 0, "state": "walk", "wearable_link": True,
-                "frames_ok": 0, "frames_bad": 0, "fpga_ok": True, "oled_ok": True,
+                "frames_ok": 0, "frames_bad": 0, "oled_ok": True,
                 "sd_ok": True, "sd_drop": 0, "csi_mode": "stub",
                 "bridge": {"bridge_id": "replay-cloud", "outbox_pending": 0, "rssi_dbm": -46},
             },

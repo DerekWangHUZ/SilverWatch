@@ -60,7 +60,6 @@ class DeviceOut(BaseModel):
     elder_id: str | None = None
     online: bool = False
     wearable_link: bool = True
-    fpga_ok: bool = True
     oled_ok: bool = True
     sd_ok: bool = True
     csi_mode: str = "stub"

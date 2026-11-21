@@ -64,7 +64,6 @@ class Device(Base):
     fw_version: Mapped[str] = mapped_column(String(64), default="")
     current_edge_state: Mapped[str] = mapped_column(String(16), default="idle")
     wearable_link: Mapped[bool] = mapped_column(Boolean, default=True)
-    fpga_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     oled_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     sd_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     csi_mode: Mapped[str] = mapped_column(String(16), default="stub")

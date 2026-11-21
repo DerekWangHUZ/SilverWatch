@@ -79,7 +79,7 @@ class AlarmClearedPayload(BaseModel):
     model_config = FORBID
     to_state: Literal["idle", "walk"]
     alarm_duration_ms: int = Field(ge=0)
-    clear_reason: Literal["auto_getup", "manual_key"]
+    clear_reason: Literal["auto_getup"]
     related_confirmed_event_id: str | None = None
 
 
@@ -183,7 +183,6 @@ class StatusBody(BaseModel):
     wearable_link: bool
     frames_ok: int = Field(ge=0)
     frames_bad: int = Field(ge=0)
-    fpga_ok: bool
     oled_ok: bool
     sd_ok: bool
     sd_drop: int = Field(ge=0)

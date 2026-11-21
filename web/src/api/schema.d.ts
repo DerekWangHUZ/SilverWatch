@@ -534,11 +534,6 @@ export interface components {
              */
             wearable_link: boolean;
             /**
-             * Fpga Ok
-             * @default true
-             */
-            fpga_ok: boolean;
-            /**
              * Oled Ok
              * @default true
              */
@@ -609,11 +604,6 @@ export interface components {
              * @default true
              */
             wearable_link: boolean;
-            /**
-             * Fpga Ok
-             * @default true
-             */
-            fpga_ok: boolean;
             /**
              * Oled Ok
              * @default true

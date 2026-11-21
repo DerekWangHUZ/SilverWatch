@@ -47,7 +47,7 @@ monitor('directory', [], query.refresh, push => isIncidentPush(push) || push.typ
         <LoadState v-if="selected === device.device_id" :loading="detail.loading" :error="detail.error" @retry="detail.refresh()">
           <dl v-if="detail.data" class="mini-grid"><div><dt>最近心跳</dt><dd>{{ dateTime(detail.data.last_heartbeat_at) }}</dd></div>
             <div><dt>帧接收</dt><dd>{{ detail.data.frames_ok }} 正常 / {{ detail.data.frames_bad }} 异常</dd></div>
-            <div><dt>FPGA / OLED / SD</dt><dd>{{ [detail.data.fpga_ok, detail.data.oled_ok, detail.data.sd_ok].map(ok => ok ? '正常' : '异常').join(' / ') }}</dd></div>
+            <div><dt>OLED / SD</dt><dd>{{ [detail.data.oled_ok, detail.data.sd_ok].map(ok => ok ? '正常' : '异常').join(' / ') }}</dd></div>
             <div><dt>CSI 模式</dt><dd>{{ detail.data.csi_mode }}</dd></div></dl>
         </LoadState>
       </article>
