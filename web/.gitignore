@@ -1,0 +1,12 @@
+node_modules/
+dist/
+playwright-report/
+blob-report/
+test-results/
+coverage/
+.cache/
+.auth/
+auth.json
+storage-state*.json
+.env*
+!.env.example
