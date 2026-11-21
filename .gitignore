@@ -140,6 +140,15 @@ build/
 managed_components/
 dependencies.lock
 
+# ---------- 离线自测产物（脚本可重新生成，不入库） ----------
+firmware/base_station/tools/offline_test/data/
+firmware/base_station/tools/offline_test/logs/
+firmware/base_station/tools/offline_test/test_harness.exe
+firmware/base_station/tools/offline_test/test_harness.obj
+firmware/base_station/tools/offline_test/test_harness_posture.exe
+firmware/base_station/tools/offline_test/test_harness_posture.obj
+__pycache__/
+
 # ---------- 临时与备份 ----------
 *.tmp
 *.bak
