@@ -480,6 +480,11 @@ export interface components {
             status: string;
             /** Device Id */
             device_id: string;
+            /**
+             * Outbox Pending
+             * @default 0
+             */
+            outbox_pending: number;
         };
         /** DemoRunRequest */
         DemoRunRequest: {

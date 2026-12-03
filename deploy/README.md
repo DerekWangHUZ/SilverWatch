@@ -21,6 +21,7 @@ cd backend
 # 1. 虚拟环境与依赖
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -e .
+./.venv/bin/python -m pip install -e ../device-bridge
 
 # 2. 配置
 cp .env.example .env

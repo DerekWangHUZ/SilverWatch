@@ -12,6 +12,7 @@ if (-not (Test-Path .venv)) {
     python -m venv .venv
 }
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ..\device-bridge
 
 .\.venv\Scripts\python.exe scripts\init_db.py
 Write-Host "启动开发服务器：http://127.0.0.1:8000 （API 文档 /docs）"

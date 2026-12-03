@@ -45,7 +45,7 @@ python -m pip install -e ".[dev]"
 python -m pytest tests
 ```
 
-38 个测试覆盖：Ingest 幂等去重与隐私白名单、双轨工单状态机、`Idempotency-Key` 幂等流转、
+42 个测试覆盖：Ingest 幂等去重与隐私白名单、双轨工单状态机、`Idempotency-Key` 幂等流转、
 family 数据隔离（REST 与 WS 双侧，含设备接口归属校验与 WS 主题强制授权）、
 clip int16→物理量换算、访问日志凭据脱敏、AI 解读（mock 正常 / 超时 / 未配置三分支）、
 WebSocket 票据鉴权与订阅扇出（真实 uvicorn 服务器）、演示重放端到端（含断网补传）。
@@ -84,7 +84,7 @@ app/
 ├── ai/              # OpenAI Compatible 客户端、Prompt 版本管理、解读流水线、规则 Fallback
 ├── worker/          # sw:events 队列消费循环
 └── api/             # REST / WS 路由（ingest/auth/elders/devices/incidents/notifications/demo/ws）
-replay/              # 演示重放（内置合成剧本；成员 B 交付 CSV 引擎后替换为薄封装）
+replay/              # 演示重放（device-bridge CSV 引擎薄封装：场景注册表 + 节流透传）
 scripts/             # dev 一键脚本 / init_db / export_contracts
 alembic/             # 迁移
 tests/               # pytest 测试套件

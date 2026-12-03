@@ -965,6 +965,10 @@ components:
         device_id:
           type: string
           title: Device Id
+        outbox_pending:
+          type: integer
+          title: Outbox Pending
+          default: 0
       type: object
       required:
         - run_id

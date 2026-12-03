@@ -108,6 +108,10 @@ class FallEngine:
                     self.state = FallState.CONFIRMED
                     self.confirm_time_ms = now_ms
                     self.calm_start_ms = 0
+                elif now_ms - self.impact_time_ms >= PENDING_MAX_MS:
+                    self.state = FallState.IDLE
+                    self.motion_start_ms = 0
+                    self.calm_start_ms = now_ms
             else:
                 self.calm_start_ms = 0
                 pending_expired = now_ms - self.impact_time_ms >= PENDING_MAX_MS

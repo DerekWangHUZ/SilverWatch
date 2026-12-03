@@ -1,6 +1,6 @@
 """演示重放控制接口（§2.3.7）：评委只打开网页即可复现演示剧本。
 
-- 场景由 replay 模块提供（内置合成剧本；成员 B 交付 CSV 重放引擎后无缝替换）；
+- 场景由 replay 模块提供（device-bridge CSV 重放引擎的薄封装）；
 - 重放任务经由标准 Ingest API 入库与推送，与真机链路完全一致；
 - Redis 计数锁限制并发运行数 <= DEMO_MAX_CONCURRENT。
 """
@@ -20,7 +20,7 @@ from app.schemas.api import (
     DemoRunRequest,
     DemoScenarioListResponse,
 )
-from replay.runner import cancel_run, get_run_status, start_run
+from replay.runner import cancel_run, get_run_outbox_pending, get_run_status, start_run
 
 router = APIRouter(prefix="/demo", tags=["demo"])
 
@@ -57,7 +57,7 @@ async def create_run(
         scenario=scenario,
         elder_id=body.elder_id,
         speed=body.speed,
-        simulate_outage=body.simulate_outage,
+        simulate_outage=body.simulate_outage or scenario.simulate_outage,
         active_key=ACTIVE_KEY,
     )
     return DemoRunOut(run_id=run_id, status="running", device_id="bs-replay01")
@@ -68,7 +68,12 @@ async def run_status(run_id: str, user: CurrentUser) -> DemoRunOut:
     status = get_run_status(run_id)
     if status is None:
         raise problem_404("演示任务不存在")
-    return DemoRunOut(run_id=run_id, status=status, device_id="bs-replay01")
+    return DemoRunOut(
+        run_id=run_id,
+        status=status,
+        device_id="bs-replay01",
+        outbox_pending=get_run_outbox_pending(run_id),
+    )
 
 
 @router.delete("/runs/{run_id}", status_code=204)

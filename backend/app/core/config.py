@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     demo_max_concurrent: int = 3
     public_base_url: str = "http://127.0.0.1:8000"
     demo_device_token: str = "dev-token-bs-replay01"
+    # 真机基站设备（bs-<MAC 后六位小写十六进制>），留空则不签发
+    live_device_id: str = ""
+    live_device_token: str = ""
 
     # 种子
     seed_password: str = "demo1234"

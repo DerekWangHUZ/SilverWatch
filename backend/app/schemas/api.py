@@ -253,3 +253,4 @@ class DemoRunOut(BaseModel):
     run_id: str
     status: str
     device_id: str
+    outbox_pending: int = 0

@@ -1,14 +1,17 @@
-"""云端演示重放运行器：把合成剧本经标准 Ingest API 推流上云。
+"""云端演示重放运行器：device-bridge 重放引擎的薄封装。
 
-- 与真机链路完全一致：HTTPS Ingest + Device Token + 幂等信封（source="replay"）；
-- simulate_outage=true 时事件先落内存缓冲（模拟桥端 Outbox），
-  场景结束后按 (boot_id, evt_seq) 序一次性补传（replayed_after_outage=true）；
-- Redis 计数锁限制并发运行数。
+引擎（ReplayEngine.run）负责从 CSV 产出标准 Ingest 信封；本模块只负责
+分配 boot_id、绑定演示设备与老人、按 speed 节流把信封透传到
+/api/v1/ingest/*，并在 simulate_outage 时经 SQLite Outbox 演练断网补传。
+对外 /api/v1/demo/* 行为保持不变。
 """
 import asyncio
+import json
 import logging
+import sys
 import time
-from datetime import timedelta
+from datetime import datetime
+from pathlib import Path
 
 import httpx
 from sqlalchemy import select
@@ -18,131 +21,94 @@ from app.core.redis import get_redis
 from app.core.timeutil import TZ_CN
 from app.db.base import session_scope
 from app.models.entities import Device
-from replay.scenarios import RATE_HZ, Scenario, generate_frames
+from replay.scenarios import REPLAY_DEVICE_ID, Scenario
+
+_BRIDGE_DIR = Path(__file__).resolve().parent.parent.parent / "device-bridge"
+if str(_BRIDGE_DIR) not in sys.path:
+    sys.path.insert(0, str(_BRIDGE_DIR))
+
+from device_bridge.outbox import Outbox  # noqa: E402
+from device_bridge.replay_engine import ReplayEngine  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-DEVICE_ID = "bs-replay01"
 _runs: dict[str, dict] = {}
+_OUTBOX_RESUME_DELAY_S = 1.0
+_RUN_RETENTION_S = 3600
 
 
-def _iso(dt) -> str:
-    return dt.isoformat(timespec="milliseconds")
+class _PacedSink:
+    """把引擎产出的信封放入队列，由消费者按墙钟节流透传。"""
+
+    def __init__(self) -> None:
+        self.queue: asyncio.Queue = asyncio.Queue()
+        self._loop = asyncio.get_running_loop()
+
+    def send(self, endpoint: str, payload: dict) -> None:
+        try:
+            self._loop.call_soon_threadsafe(self.queue.put_nowait, (endpoint, payload))
+        except RuntimeError:
+            pass
 
 
-def _envelope(kind: str, boot_id: int, device_ts_ms: int, occurred_at: str,
-              body: dict, replayed: bool = False) -> dict:
-    env = {
-        "v": 1,
-        "kind": kind,
-        "device_id": DEVICE_ID,
-        "boot_id": boot_id,
-        "source": "replay",
-        "device_ts_ms": device_ts_ms,
-        "occurred_at": occurred_at,
-        "time_quality": "estimated",
-        "body": body,
-    }
-    if replayed:
-        env["bridge_observed_at"] = occurred_at
-    return env
+def _wall_target_ms(payload: dict, start_wall_ms: float) -> float:
+    occurred = payload.get("occurred_at") or ""
+    try:
+        occurred_dt = datetime.fromisoformat(occurred)
+        offset_ms = (occurred_dt.timestamp() * 1000) - start_wall_ms
+    except ValueError:
+        logger.warning("信封 occurred_at 无法解析，按 0 偏移立即发送: %r", occurred)
+        offset_ms = 0
+    return max(0.0, offset_ms)
 
 
-def _event_body(boot_id: int, evt_seq: int, event_type: str, payload: dict,
-                replayed: bool) -> dict:
-    return {
-        "event_id": f"{DEVICE_ID}:{boot_id}:{evt_seq}",
-        "evt_seq": evt_seq,
-        "type": event_type,
-        "replayed_after_outage": replayed,
-        "payload": payload,
-    }
+def _auth_headers() -> dict:
+    return {"Authorization": f"Bearer {get_settings().demo_device_token}"}
 
 
-def _full_payload(event_type: str, extra: dict, frame: dict) -> dict:
-    """按 §1.4.2 补全各事件 payload。"""
-    if event_type == "fall.suspected":
-        return {
-            "from_state": extra.get("from_state", "walk"),
-            "impact_ts_ms": frame["t_ms"],
-            "impact_acc_g": extra.get("impact_acc_g", 3.0),
-            "pose_seq": frame["seq"],
-        }
-    if event_type == "fall.confirmed":
-        return {
-            "from_state": "fall_pending",
-            "impact_ts_ms": extra.get("impact_ts_ms", 0),
-            "confirm_ts_ms": frame["t_ms"],
-            "confirm_latency_ms": extra.get("confirm_latency_ms", 1517),
-            "peak_acc_g": extra.get("peak_acc_g", 3.0),
-            "still_window_ms": 1500,
-            "still_duration_ms": extra.get("still_duration_ms", 1517),
-            "posture_gate": {"status": "disabled", "angle_deg": None},
-            "csi": {"mode": "stub", "judge_enabled": False, "variance": 0},
-            "local_snapshot": {"triggered": True, "storage": "wearable_psram_only"},
-        }
-    if event_type == "fall.cancelled":
-        return {
-            "to_state": extra.get("to_state", "walk"),
-            "impact_ts_ms": extra.get("impact_ts_ms", 0),
-            "duration_ms": extra.get("duration_ms", 800),
-            "peak_acc_g": extra.get("peak_acc_g", 3.0),
-            "cancel_reason": extra.get("cancel_reason", "motion_resumed"),
-        }
-    if event_type == "alarm.cleared":
-        return {
-            "to_state": extra.get("to_state", "walk"),
-            "alarm_duration_ms": extra.get("alarm_duration_ms", 5000),
-            "clear_reason": extra.get("clear_reason", "auto_getup"),
-            "related_confirmed_event_id": extra.get("related_confirmed_event_id"),
-        }
-    return dict(extra)
+def _asgi_client() -> httpx.AsyncClient:
+    from app import main as sw_main
+    transport_app = sw_main.active_app or sw_main.app
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=transport_app),
+        base_url="http://asgi",
+        headers=_auth_headers(),
+        timeout=10,
+    )
 
 
-def _telemetry_point(frame_buf: list[dict]) -> dict:
-    """5 帧（100ms 桶）→ 1 个 10Hz 保峰数据点。"""
-    n = len(frame_buf)
-    acc_avg = [sum(f["acc"][i] for f in frame_buf) / n for i in range(3)]
-    acc_peak = max((f["acc"][0] ** 2 + f["acc"][1] ** 2 + f["acc"][2] ** 2) ** 0.5 for f in frame_buf)
-    gyro_peak = max((f["gyro"][0] ** 2 + f["gyro"][1] ** 2 + f["gyro"][2] ** 2) ** 0.5 for f in frame_buf)
-    state = max(f["state"] for f in frame_buf)
-    return {
-        "offset_ms": 0,
-        "acc_g": [round(a, 4) for a in acc_avg],
-        "acc_peak_g": round(acc_peak, 4),
-        "gyro_peak_dps": round(gyro_peak, 3),
-        "csi_var": 0,
-        "state": state,
-    }
+def _make_client() -> httpx.AsyncClient:
+    base = get_settings().public_base_url
+    if base.startswith("asgi"):
+        return _asgi_client()
+    return httpx.AsyncClient(
+        base_url=base.rstrip("/"), headers=_auth_headers(), timeout=10,
+    )
 
 
-def _telemetry_body(points: list[dict]) -> dict:
-    """5 个 10Hz 点（500ms）→ 一批上报（§1.5.2）。"""
-    return {"dt_ms": 100, "points": points}
+async def _post(client: httpx.AsyncClient, path: str, payload: dict) -> None:
+    try:
+        resp = await client.post(path, json=payload)
+        if resp.status_code >= 400:
+            logger.warning("重放上报失败 %s -> %s %s", path, resp.status_code, resp.text[:200])
+    except Exception:  # noqa: BLE001
+        logger.exception("重放上报异常 %s", path)
 
 
-def _clip_body(frames: list[dict], impact_idx: int, confirm_idx: int, event_id: str) -> dict:
-    """截取冲击前 5s ~ 确认后 10s 的 50Hz 原始 int16 列式片段。"""
-    lo = max(0, impact_idx - 5 * RATE_HZ)
-    hi = min(len(frames), confirm_idx + 10 * RATE_HZ)
-    rows = []
-    for f in frames[lo:hi]:
-        rows.append([
-            f["t_ms"], f["seq"],
-            round(f["acc"][0] * 2048.0), round(f["acc"][1] * 2048.0), round(f["acc"][2] * 2048.0),
-            round(f["gyro"][0] * 16.384), round(f["gyro"][1] * 16.384), round(f["gyro"][2] * 16.384),
-            0, f["state"],
-        ])
-    return {
-        "event_id": event_id,
-        "rate_hz": RATE_HZ,
-        "scale": {"acc_lsb_per_g": 2048.0, "gyro_lsb_per_dps": 16.384},
-        "impact_index": impact_idx - lo,
-        "confirm_index": confirm_idx - lo,
-        "columns": ["Timestamp_ms", "Seq", "AccX", "AccY", "AccZ",
-                     "GyroX", "GyroY", "GyroZ", "CSI_Variance", "State"],
-        "rows": rows,
-    }
+async def _drain(sink: _PacedSink, client: httpx.AsyncClient,
+                 start_wall_ms: float, speed: float) -> None:
+    loop = asyncio.get_event_loop()
+    real_start_ms = loop.time() * 1000
+    while True:
+        endpoint, payload = await sink.queue.get()
+        if endpoint is None:
+            return
+        script_offset_ms = _wall_target_ms(payload, start_wall_ms)
+        target_real_ms = real_start_ms + script_offset_ms / speed
+        delay_s = (target_real_ms - loop.time() * 1000) / 1000
+        if delay_s > 0:
+            await asyncio.sleep(delay_s)
+        await _post(client, endpoint, payload)
 
 
 def start_run(run_id: str, scenario: Scenario, elder_id: str,
@@ -151,8 +117,22 @@ def start_run(run_id: str, scenario: Scenario, elder_id: str,
         _replay(run_id, scenario, elder_id, speed, simulate_outage, active_key),
         name=f"demo-run-{run_id}",
     )
-    _runs[run_id] = {"task": task, "status": "running"}
+    _runs[run_id] = {
+        "task": task, "status": "running", "outbox_pending": 0,
+        "finished_at": None,
+    }
     task.add_done_callback(lambda t: _on_done(run_id))
+    _evict_stale_runs()
+
+
+def _evict_stale_runs() -> None:
+    """回收已结束且超过保留期的任务记录，避免长期运行下无限增长。"""
+    now = time.monotonic()
+    for stale_id in [
+        rid for rid, entry in _runs.items()
+        if entry["finished_at"] is not None and now - entry["finished_at"] > _RUN_RETENTION_S
+    ]:
+        del _runs[stale_id]
 
 
 def _on_done(run_id: str) -> None:
@@ -162,6 +142,7 @@ def _on_done(run_id: str) -> None:
     if entry["status"] == "running":
         entry["status"] = "finished"
     entry["task"] = None
+    entry["finished_at"] = time.monotonic()
 
 
 def get_run_status(run_id: str) -> str | None:
@@ -169,6 +150,13 @@ def get_run_status(run_id: str) -> str | None:
     if entry is None:
         return None
     return entry["status"]
+
+
+def get_run_outbox_pending(run_id: str) -> int:
+    entry = _runs.get(run_id)
+    if entry is None:
+        return 0
+    return entry.get("outbox_pending", 0)
 
 
 def cancel_run(run_id: str) -> None:
@@ -180,156 +168,73 @@ def cancel_run(run_id: str) -> None:
         entry["task"].cancel()
 
 
-async def _replay(run_id: str, scenario: Scenario, elder_id: str,
-                  speed: float, simulate_outage: bool, active_key: str) -> None:
-    from datetime import datetime
-
-    s = get_settings()
-    headers = {"Authorization": f"Bearer {s.demo_device_token}",
-               "Content-Type": "application/json"}
-    base = s.public_base_url.rstrip("/") if not s.public_base_url.startswith("asgi") else "asgi://"
-    boot_id = int(time.time()) % 100000 + 1
-
-    # 绑定演示设备与老人
+async def _bind_device(elder_id: str) -> None:
     async with session_scope() as session:
         device = (await session.execute(
-            select(Device).where(Device.device_id == DEVICE_ID)
+            select(Device).where(Device.device_id == REPLAY_DEVICE_ID)
         )).scalar_one_or_none()
         if device is not None:
             device.elder_id = elder_id
             await session.commit()
 
-    frames = generate_frames(scenario)
-    start_wall = datetime.now(tz=TZ_CN)
 
-    def occ_ms(frame_t_ms: float) -> str:
-        """剧本时间按倍速折算为真实墙钟（保证 occurred_at <= received_at）。"""
-        return _iso(start_wall + timedelta(milliseconds=frame_t_ms / speed))
+async def _replay(run_id: str, scenario: Scenario, elder_id: str,
+                  speed: float, simulate_outage: bool, active_key: str) -> None:
+    try:
+        start_wall = datetime.now(tz=TZ_CN)
+        boot_id = int(time.time()) % 100000 + 1
+        await _bind_device(elder_id)
+        sink = _PacedSink()
+        if simulate_outage:
 
-    # 事件帧定位
-    frame_at: dict[str, int] = {}
-    for ev in scenario.events:
-        frame_at[ev.type] = min(
-            range(len(frames)),
-            key=lambda i: abs(frames[i]["t_ms"] / 1000.0 - ev.t_s),
-        )
+            def _run_with_outbox() -> list[tuple[str, dict]]:
+                outbox = Outbox(":memory:")
+                engine = _make_engine(scenario, boot_id)
+                result = engine.run(
+                    None,
+                    speed=speed,
+                    simulate_outage=True,
+                    source="replay",
+                    outbox=outbox,
+                    wall_start=start_wall,
+                )
+                items = [
+                    (item.endpoint, json.loads(item.payload_json))
+                    for item in outbox.pending()
+                ]
+                outbox.close()
+                return items
 
-    buffered_events: list[dict] = []
-    evt_seq = 0
-    confirmed_event_id: str | None = None
-    clip_sent = False
+            queued = await asyncio.to_thread(_run_with_outbox)
+            _runs[run_id]["outbox_pending"] = len(queued)
+            await asyncio.sleep(_OUTBOX_RESUME_DELAY_S)
+            async with _make_client() as client:
+                for endpoint, payload in queued:
+                    await _post(client, endpoint, payload)
+        else:
+            engine = _make_engine(scenario, boot_id)
+            await asyncio.to_thread(engine.run, sink, speed=speed,
+                                    simulate_outage=False, source="replay",
+                                    outbox=None, wall_start=start_wall)
+            sink.queue.put_nowait((None, None))
+            async with _make_client() as client:
+                await _drain(sink, client, start_wall.timestamp() * 1000, speed)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001
+        logger.exception("演示重放任务异常 %s", run_id)
+    finally:
+        try:
+            r = get_redis()
+            await r.decr(active_key)
+        except Exception:  # noqa: BLE001
+            logger.exception("演示任务计数回收失败 %s", run_id)
 
-    def make_client() -> httpx.AsyncClient:
-        if base.startswith("asgi://"):
-            # 测试/内嵌模式：不经网络直连本进程当前运行的 ASGI 应用
-            from app import main as sw_main
-            transport_app = sw_main.active_app or sw_main.app
-            return httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=transport_app),
-                base_url="http://asgi", headers=headers, timeout=10,
-            )
-        return httpx.AsyncClient(base_url=base, headers=headers, timeout=10)
 
-    async with make_client() as client:
-        async def post(path: str, payload: dict) -> None:
-            try:
-                resp = await client.post(path, json=payload)
-                if resp.status_code >= 400:
-                    logger.warning("重放上报失败 %s -> %s %s", path, resp.status_code, resp.text[:200])
-            except Exception:  # noqa: BLE001
-                logger.exception("重放上报异常 %s", path)
-
-        # 首个心跳：设备上线
-        await post("/api/v1/ingest/heartbeats", _envelope(
-            "status", boot_id, 0, _iso(start_wall),
-            {
-                "uptime_ms": 0, "state": "walk", "wearable_link": True,
-                "frames_ok": 0, "frames_bad": 0, "oled_ok": True,
-                "sd_ok": True, "sd_drop": 0, "csi_mode": "stub",
-                "bridge": {"bridge_id": "replay-cloud", "outbox_pending": 0, "rssi_dbm": -46},
-            },
-        ))
-
-        # 事件构造与发送（按剧本时间与遥测交错，贴近真实链路时序）
-        sent_events: set[str] = set()
-
-        async def send_event(ev) -> None:
-            nonlocal evt_seq, confirmed_event_id, clip_sent
-            evt_seq += 1
-            frame = frames[frame_at[ev.type]]
-            occurred = occ_ms(frame["t_ms"])
-            payload = _full_payload(ev.type, ev.payload_extra, frame)
-            if ev.type == "fall.confirmed":
-                payload["impact_ts_ms"] = frames[frame_at["fall.suspected"]]["t_ms"]
-            if ev.type == "alarm.cleared" and confirmed_event_id:
-                payload["related_confirmed_event_id"] = confirmed_event_id
-            body = _event_body(boot_id, evt_seq, ev.type, payload, simulate_outage)
-            if ev.type == "fall.confirmed":
-                confirmed_event_id = body["event_id"]
-            envelope = _envelope("event", boot_id, frame["t_ms"], occurred, body,
-                                  replayed=simulate_outage)
-            if simulate_outage:
-                buffered_events.append(envelope)
-            else:
-                await post("/api/v1/ingest/events", {"items": [envelope]})
-                if ev.type == "fall.confirmed" and not clip_sent:
-                    clip_body = _clip_body(frames, frame_at["fall.suspected"],
-                                           frame_at["fall.confirmed"], confirmed_event_id)
-                    clip_occurred = occ_ms(frames[frame_at["fall.suspected"]]["t_ms"])
-                    await post("/api/v1/ingest/clips", _envelope(
-                        "clip", boot_id, frames[frame_at["fall.suspected"]]["t_ms"],
-                        clip_occurred, clip_body,
-                    ))
-                    clip_sent = True
-            sent_events.add(ev.type)
-
-        # 遥测：5 帧 → 1 个 10Hz 点，5 个点（500ms 剧本时间）→ 一批 POST；
-        # 事件到期即发；绝对时间轴节流，真实时间精确跟踪 剧本时间/倍速
-        frame_buf: list[dict] = []
-        point_buf: list[dict] = []
-        last_frame_t = 0.0
-        loop = asyncio.get_event_loop()
-        next_tick = loop.time()
-        for i, frame in enumerate(frames):
-            frame_buf.append(frame)
-            last_frame_t = frame["t_ms"]
-            if len(frame_buf) == 5 or i == len(frames) - 1:
-                point_buf.append(_telemetry_point(frame_buf))
-                frame_buf = []
-            if len(point_buf) == 5 or i == len(frames) - 1:
-                if point_buf:
-                    occurred = occ_ms(last_frame_t - (len(point_buf) - 1) * 100)
-                    await post("/api/v1/ingest/telemetry", _envelope(
-                        "telemetry", boot_id, last_frame_t, occurred,
-                        _telemetry_body(point_buf),
-                    ))
-                    batch_end_s = last_frame_t / 1000.0
-                    for ev in scenario.events:
-                        if ev.type not in sent_events and ev.t_s <= batch_end_s + 1e-9:
-                            await send_event(ev)
-                    point_buf = []
-                    next_tick += 0.5 / speed
-                    delay = next_tick - loop.time()
-                    if delay > 0:
-                        await asyncio.sleep(delay)
-
-        # 兜底：剧本结束后补发任何未到期事件
-        for ev in scenario.events:
-            if ev.type not in sent_events:
-                await send_event(ev)
-
-        # 断网补传：恢复后按序一次性补发缓冲事件 + 片段
-        if simulate_outage and buffered_events:
-            await asyncio.sleep(1.0)
-            await post("/api/v1/ingest/events", {"items": buffered_events})
-            if confirmed_event_id:
-                clip_body = _clip_body(frames, frame_at["fall.suspected"],
-                                       frame_at["fall.confirmed"], confirmed_event_id)
-                clip_occurred = occ_ms(frames[frame_at["fall.suspected"]]["t_ms"])
-                await post("/api/v1/ingest/clips", _envelope(
-                    "clip", boot_id, frames[frame_at["fall.suspected"]]["t_ms"],
-                    clip_occurred, clip_body,
-                ))
-
-    r = get_redis()
-    await r.decr(active_key)
+def _make_engine(scenario: Scenario, boot_id: int) -> ReplayEngine:
+    return ReplayEngine(
+        str(Path(__file__).resolve().parent.parent.parent / "datasets" / "synthetic" / scenario.csv_name),
+        device_id=REPLAY_DEVICE_ID,
+        boot_id=boot_id,
+        bridge_id="replay-cloud",
+    )

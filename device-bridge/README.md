@@ -7,7 +7,7 @@
 ```text
 device-bridge/
 ├── device_bridge/          # 引擎与模块（详见 pyproject.toml [project.scripts]）
-├── tests/                  # pytest 用例（29 项，含 backend 契约模型校验）
+├── tests/                  # pytest 用例（30 项，含 backend 契约模型校验）
 └── pyproject.toml
 ```
 
@@ -46,7 +46,7 @@ device-bridge/
 
 ## 成员 A 接入清单（backend 薄封装指引）
 
-`backend/replay/runner.py` 当前用 `replay/scenarios.py` 合成剧本；对接本引擎时：
+`backend/replay/runner.py` 按以下约定消费本引擎：
 
 1. 保留 `/api/v1/replay/start`、`/status`、`/scenarios` 的对外行为不变（`Scenario` 字典仍是唯一场景注册表）。
 2. `replay/scenarios.py` 的 `generate_frames()` 产出改为调用 `device_bridge.replay_engine.ReplayEngine`。场景到 CSV 的映射（两边命名不完全一致，须按下表显式对应）：

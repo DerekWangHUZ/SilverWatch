@@ -33,6 +33,14 @@ def test_replay_fall_getup_online():
     assert "fall.cancelled" in types or "fall.confirmed" in types
 
 
+def test_replay_bump_walk_sit_no_false_alarm():
+    engine, sink, result = _run("bump_walk_sit.csv")
+    types = [env["body"]["type"] for env in sink.events[0]["items"]]
+    assert "fall.cancelled" in types
+    assert "fall.confirmed" not in types
+    assert result.clip_count == 0
+
+
 def test_replay_outage_outbox_order(tmp_path):
     db = tmp_path / "outbox.db"
     engine, sink, result = _run("fall_lying.csv", simulate_outage=True, outbox=Outbox(db))

@@ -13,7 +13,7 @@
     "type": "fall.suspected",
     "replayed_after_outage": false,
     "payload": {
-      "from_state": "idle",
+      "from_state": "walk",
       "impact_ts_ms": 500,
       "impact_acc_g": 3.42,
       "pose_seq": 24

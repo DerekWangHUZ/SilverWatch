@@ -5,6 +5,7 @@
 - 生产首次部署：先 alembic upgrade head（或本脚本建表），再执行种子。
 """
 import asyncio
+import re
 import sys
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from app.core.config import get_settings
 from app.core.security import device_token_hash, hash_password
 from app.db.base import get_engine, init_engine, session_scope
 from app.models.entities import Base, Device, Elder, User
+
+_LIVE_DEVICE_ID_PATTERN = r"^bs-[0-9a-f]{6}$"
 
 
 async def main() -> None:
@@ -54,6 +57,25 @@ async def main() -> None:
                     token_hash=device_token_hash(token),
                     fw_version="sw-bs-1.0.0",
                 ))
+
+        # 真机基站（可选）：LIVE_DEVICE_ID / LIVE_DEVICE_TOKEN 环境变量非空时签发
+        if s.live_device_id and s.live_device_token:
+            if not re.match(_LIVE_DEVICE_ID_PATTERN, s.live_device_id):
+                raise ValueError(
+                    f"LIVE_DEVICE_ID 必须形如 bs-<MAC 后六位小写十六进制>: {s.live_device_id}"
+                )
+            live_device = (await session.execute(
+                select(Device).where(Device.device_id == s.live_device_id)
+            )).scalar_one_or_none()
+            if live_device is None:
+                session.add(Device(
+                    device_id=s.live_device_id,
+                    elder_id="eld_demo_01",
+                    token_hash=device_token_hash(s.live_device_token),
+                    fw_version="sw-bs-1.0.0",
+                ))
+            else:
+                live_device.token_hash = device_token_hash(s.live_device_token)
 
         # 三角色演示账号
         users = [
