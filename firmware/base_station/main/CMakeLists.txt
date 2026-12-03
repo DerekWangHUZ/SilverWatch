@@ -15,6 +15,7 @@ endif()
 
 idf_component_register(SRCS "base_station.c"
                             "fall_core.c"
+                            "cloud_uplink.c"
                             "csi_stats.c"
                             "${CSI_SRC}"
                             "settings.c"

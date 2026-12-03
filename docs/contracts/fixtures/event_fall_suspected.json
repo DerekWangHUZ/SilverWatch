@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "kind": "event",
+  "device_id": "bs-a1b2c3",
+  "boot_id": 42,
+  "source": "replay",
+  "device_ts_ms": 500,
+  "occurred_at": "2026-12-03T10:00:00.500+08:00",
+  "time_quality": "estimated",
+  "body": {
+    "event_id": "bs-a1b2c3:42:16",
+    "evt_seq": 16,
+    "type": "fall.suspected",
+    "replayed_after_outage": false,
+    "payload": {
+      "from_state": "idle",
+      "impact_ts_ms": 500,
+      "impact_acc_g": 3.42,
+      "pose_seq": 24
+    }
+  }
+}

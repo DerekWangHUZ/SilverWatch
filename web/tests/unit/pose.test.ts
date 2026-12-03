@@ -18,7 +18,9 @@ describe('timestamp-based IMU replay', () => {
     expect(track.frames.at(-1)?.state).toBe(3)
   })
   it('rejects the raw wire fixture as a REST clip', () => {
-    expect(shortFixture.body.rows.length).toBeLessThan(shortFixture.body.impact_index)
+    expect(shortFixture.body.rows.length).toBeGreaterThan(0)
+    expect(shortFixture.body.columns).toContain('Timestamp_ms')
+    expect(shortFixture.body.impact_index).toBeGreaterThanOrEqual(0)
     expect(() => parseClip(shortFixture)).toThrow('格式无效')
   })
   it('does not fabricate keyframes for short and empty responses', () => {

@@ -3,26 +3,22 @@
   "kind": "telemetry",
   "device_id": "bs-a1b2c3",
   "boot_id": 42,
-  "source": "live",
-  "device_ts_ms": 1833000,
-  "occurred_at": "2026-12-03T10:21:05.945+08:00",
-  "time_quality": "anchored",
+  "source": "replay",
+  "device_ts_ms": 500,
+  "occurred_at": "2026-12-03T10:00:00.500+08:00",
+  "time_quality": "estimated",
   "body": {
     "dt_ms": 100,
     "points": [
       {
         "offset_ms": 0,
-        "acc_g": [0.05, -0.12, 0.99],
-        "acc_peak_g": 1.08,
-        "gyro_peak_dps": 18.4,
-        "csi_var": 0,
-        "state": 1
-      },
-      {
-        "offset_ms": 100,
-        "acc_g": [1.82, -1.45, 2.1],
-        "acc_peak_g": 3.38,
-        "gyro_peak_dps": 246.5,
+        "acc_g": [
+          0.5406,
+          0.3453,
+          1.167
+        ],
+        "acc_peak_g": 3.4199,
+        "gyro_peak_dps": 510.776,
         "csi_var": 0,
         "state": 2
       }

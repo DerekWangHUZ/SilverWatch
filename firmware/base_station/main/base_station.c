@@ -52,6 +52,7 @@
 
 #include "board_pins.h"
 #include "fall_core.h"
+#include "cloud_uplink.h"
 #include "csi_stub.h"
 #include "settings.h"
 #include "ui_app.h"
@@ -342,6 +343,24 @@ static void handle_state_change(int sock,
         g_alarm_start_ms = 0;
 #endif
     }
+    /* 状态沿 -> 上云事件（非阻塞入队；§1.6.1 非阻塞铁律） */
+    cloud_evt_type_t evt;
+    if (st == FALL_STATE_PENDING) {
+        evt = CLOUD_EVT_FALL_SUSPECTED;
+    } else if (st == FALL_STATE_CONFIRMED) {
+        evt = CLOUD_EVT_FALL_CONFIRMED;
+    } else if (*last_state == FALL_STATE_PENDING &&
+               (st == FALL_STATE_IDLE || st == FALL_STATE_WALK)) {
+        evt = CLOUD_EVT_FALL_CANCELLED;
+    } else if (*last_state == FALL_STATE_CONFIRMED &&
+               (st == FALL_STATE_IDLE || st == FALL_STATE_WALK)) {
+        evt = CLOUD_EVT_ALARM_CLEARED;
+    } else {
+        evt = (cloud_evt_type_t)-1;
+    }
+    if ((int)evt >= 0) {
+        cloud_uplink_push_event(evt, det, now_ms, seq);
+    }
     *last_state = st;
 }
 
@@ -519,6 +538,22 @@ static void udp_pose_task(void *arg)
             }
 #endif
 
+            /* 50 Hz 遥测 -> 上云（TEL 微批入队，200ms 一批） */
+            {
+                cloud_tel_frame_t tel;
+                tel.ts_ms   = now_ms;
+                tel.seq     = frame.seq;
+                tel.acc[0]  = frame.acc[0];
+                tel.acc[1]  = frame.acc[1];
+                tel.acc[2]  = frame.acc[2];
+                tel.gyro[0] = frame.gyro[0];
+                tel.gyro[1] = frame.gyro[1];
+                tel.gyro[2] = frame.gyro[2];
+                tel.csi_var = csi_get_variance();
+                tel.state   = (uint8_t)st;
+                cloud_uplink_push_tel(&tel);
+            }
+
 #if ENABLE_OLED
             status_publish(&det, last_seq);
 #endif
@@ -621,6 +656,11 @@ void app_main(void)
 
     /* UDP 收包 + 判定任务 */
     xTaskCreate(udp_pose_task, "udp_pose", 4096, NULL, 5, NULL);
+
+    /* 上云桥局域网上行（UDP 8890；HELLO 发现、EVT/TEL 组包） */
+    if (cloud_uplink_start() != ESP_OK) {
+        ESP_LOGE(TAG, "cloud uplink start failed, cloud disabled");
+    }
 
     /* 多页面 UI（OLED 就绪时启动） */
 #if ENABLE_OLED

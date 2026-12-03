@@ -45,6 +45,45 @@
 ## 五、已知限制与未完成事项
 
 1. **Wi-Fi CSI 链路未打通（继承自校内赛遗留问题）**：S3=SoftAP 拓扑下 IDF v6.1 驱动对 SoftAP CSI 的 `esp_wifi_set_csi_config` 返回 ESP_FAIL（校内赛 GitHub issue #4 / ADO 工作项 #3 已实测坐实，随赛事终止未解决）。当前口径：默认 `BS_CSI_IMPL=stub` + fail-open，`CSI_Variance` 列恒 0，不影响 IMU 主判据；`csi_real.c`/`csi_stats.c` 源码完整保留，`BS_CSI_IMPL=real` 编译入口保留，后续候选路径（STA 侧采集 / 拓扑口径调整 / v5.5 工具链采集固件）待评估。
-2. `cloud_uplink` 上云扩展（UDP 8890 / HELLO 发现 / RAM 环形缓冲续传 / TEL 二进制微批）：未实现。
-3. `device-bridge/`（SQLite Outbox 断网补传）与 `datasets/`（脱敏数据集）：未迁移、未创建。
-4. 端边固件与云端 Ingest 的真机联调：未开始。
+
+## 六、上云扩展实现（cloud_uplink / device-bridge / datasets）
+
+### 需求输入与范围
+
+- 《接口协议规范》第一部分：边缘 ↔ 云端统一信封、事件七类语义、10 Hz 保峰遥测、片段切片、局域网段 UDP 8890 传输绑定（§1.6）与广域网段 HTTPS Ingest（§1.7）。
+- 分工：基站固件新增 `cloud_uplink` 局域网上行；`device-bridge/` 作为独立 Python 包承载 P0 重放与 P1 上云桥（不侵入成员 A 的 `backend/`）；`datasets/` 承载合成与真实脱敏数据。
+
+### 基站固件 cloud_uplink（方案要点）
+
+- 非阻塞分层：`udp_pose_task` / `handle_state_change` 只拷贝入队（事件环形缓冲 32 条、TEL 微批 10 帧桶），`cloud_task` 优先级 3（低于判定任务 5）独占组包与发送。
+- HELLO 动态发现：桥每 2 s 向 `192.168.4.1:8890` 发 HELLO，基站记录源地址并刷新在线窗口；6 s 超时停发 TEL，EVT 继续缓冲。HELLO/ACK 携带的 `boot_id` 与本机 NVS `boot_id` 不匹配时进度一律忽略，防跨上电周期污染确认序号。
+- 事件可靠性：`evt_seq` 入队时分配（重传保持不变），发送后按桥 ACK 累计确认清理；未确认头事件每 500 ms 重发；环形缓冲满时覆盖最旧未确认条目（契约 §3.2 行为）。
+- 事件 payload 与 `device-bridge/device_bridge/events.py` 逐字段对齐（from_state / impact_ts_ms / confirm_ts_ms / confirm_latency_ms / peak_acc_g / cancel_reason 等）；`peak_acc_g` 取 PENDING 窗口峰值幅值（与桥口径一致）。JSON 用整数幅值拼装避免浮点 printf 依赖；`event_id` 格式 `device_id:boot_id:evt_seq`。
+- TEL 二进制微批：12 B 头（`SW`/ver 1/type 0x10/boot_id/batch_seq/frame_count/reserved）+ N×27 B（ts_ms / state / csi_var / raw_18b 原样还原含帧头帧尾 XOR 校验），N=10、单包 282 B；批满丢最旧计数。
+- 设备标识：`device_id` 取 SoftAP MAC 后 3 字节十六进制（`bs-xxxxxx`）；`boot_id` NVS namespace `sw` / key `boot_id` 上电自增写回。
+
+### device-bridge（方案要点）
+
+- 独立包 `device_bridge/`，P0 重放引擎读取 `datasets/synthetic/` CSV，产出与真机完全相同的 L2 Ingest 报文（`source="replay"`）；`--simulate-outage` 模拟局域网/公网断连验证 SQLite Outbox 补传。
+- SQLite Outbox 优先级 event(0) > clip(1) > status(2)，telemetry 永不入队；死信表承接后端 `rejected` 明细。
+- 时间锚定：`occurred_at = 桥心跳墙钟 - (hb_uptime_ms - device_ts_ms)`，时区固定 `+08:00`。
+- 模块清单：constants / csv_loader / fall_engine（判定等价实现）/ events / telemetry / clip / envelope / time_anchor / outbox / ingest_client / replay_engine / fixture_builder / cli。
+
+### datasets
+
+- `datasets/synthetic/`：11 组合成场景（自固件离线测试数据迁入），`fall_lying.csv` 冲击帧幅值校准为 3.42 g。
+- `datasets/real/`：预留真机脱敏数据入库目录（空），入库规范见 `datasets/README.md`。
+
+### 验证输出（实测记录）
+
+- ESP-IDF v6.1.1（`C:\Espressif\tools` 环境）：`idf.py set-target esp32s3 && idf.py build` 0 error，`base_station.bin` 0xe6300 B（分区余量 10%）。
+- `device-bridge` pytest：29 项用例全部通过（含以 backend Pydantic 模型为准绳的跨包契约测试）；backend pytest：40 项通过（含 bridge→Ingest 端到端落库用例）；web vitest：28 项通过。
+- 编译环境：ESP-IDF venv 内 `cffi` 需含 `_cffi_backend`（缺失时 `x509_crt_bundle` 生成失败），按 `pip install --force-reinstall cffi` 恢复（本机环境记录，不入库）。
+
+### 契约对齐要点（当前约定）
+
+- 事件 `body` 固定为 `{event_id, evt_seq, type, replayed_after_outage, payload}` 五字段；`payload` 为事件特有字段对象。后端所有模型 `extra="forbid"`，信封顶层与 `body` 均不得出现契约外字段。
+- `replayed_after_outage` 只存在于事件 `body`，由 Outbox 补传批次置 `true`；信封顶层没有该字段。
+- clip 的 `event_id` 等于同一场景 `fall.confirmed` 事件的 `event_id`，云端据此关联片段与工单。
+- 固件 `cloud_uplink_push_event` 在 `cloud_uplink_start()` 未成功时直接返回，判定主链路不受上云模块初始化失败影响。
+- 跨包回归基线：`device-bridge/tests/test_backend_contract.py`（三组场景在线 + Outbox 补传）与 `backend/tests/test_bridge_e2e.py`（真实 ASGI 路由、鉴权、幂等重发、建单）。

@@ -133,17 +133,17 @@ async def test_telemetry_stored_and_clip_converted(client):
             headers=headers)
         assert resp.status_code == 200
         clip = resp.json()
-        # int16 → 物理量换算正确性（输出保留 4 位小数）：102 LSB / 2048 ≈ 0.0498 g
-        assert abs(clip["acc_x_g"][0] - 102 / 2048) < 5e-5
-        assert abs(clip["acc_y_g"][0] - (-245 / 2048)) < 5e-5
-        assert abs(clip["gyro_x_dps"][0] - 12 / 16.384) < 5e-4
+        # int16 → 物理量换算正确性（输出保留 4 位小数）：307 LSB / 2048 ≈ 0.1499 g
+        assert abs(clip["acc_x_g"][0] - 307 / 2048) < 5e-5
+        assert abs(clip["acc_y_g"][0] - (2253 / 2048)) < 5e-5
+        assert abs(clip["gyro_x_dps"][0] - 983 / 16.384) < 5e-4
         # 合加速度模长
         import math
-        expected = math.sqrt((102 / 2048) ** 2 + (245 / 2048) ** 2 + (2028 / 2048) ** 2)
+        expected = math.sqrt((307 / 2048) ** 2 + (2253 / 2048) ** 2 + (1536 / 2048) ** 2)
         assert abs(clip["acc_mag_g"][0] - expected) < 1e-3
-        # t_rel_ms 以冲击帧为原点（fixture 仅 3 行，impact_index=250 钳位到末帧）
-        assert clip["t_rel_ms"][0] == -40.0
-        assert clip["sample_count"] == 3
+        # t_rel_ms 以冲击帧为原点（impact_index=24，片段从 0 ms 起）
+        assert clip["t_rel_ms"][0] == -500.0
+        assert clip["sample_count"] == 130
 
 
 async def test_heartbeat_marks_device_online(client):
