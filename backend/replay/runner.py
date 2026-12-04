@@ -38,21 +38,29 @@ _RUN_RETENTION_S = 3600
 
 
 class _PacedSink:
-    """把引擎产出的信封放入队列，由消费者按墙钟节流透传。"""
+    """把引擎产出的信封逐条放入队列，由消费者按墙钟节流透传。"""
 
     def __init__(self) -> None:
         self.queue: asyncio.Queue = asyncio.Queue()
         self._loop = asyncio.get_running_loop()
 
     def send(self, endpoint: str, payload: dict) -> None:
+        if endpoint == "/api/v1/ingest/events":
+            items = [(endpoint, {"items": [envelope]}) for envelope in payload["items"]]
+        else:
+            items = [(endpoint, payload)]
         try:
-            self._loop.call_soon_threadsafe(self.queue.put_nowait, (endpoint, payload))
+            for item in items:
+                self._loop.call_soon_threadsafe(self.queue.put_nowait, item)
         except RuntimeError:
             pass
 
 
 def _wall_target_ms(payload: dict, start_wall_ms: float) -> float:
-    occurred = payload.get("occurred_at") or ""
+    if payload.get("items"):
+        occurred = payload["items"][0]["occurred_at"]
+    else:
+        occurred = payload.get("occurred_at") or ""
     try:
         occurred_dt = datetime.fromisoformat(occurred)
         offset_ms = (occurred_dt.timestamp() * 1000) - start_wall_ms
@@ -98,11 +106,17 @@ async def _post(client: httpx.AsyncClient, path: str, payload: dict) -> None:
 async def _drain(sink: _PacedSink, client: httpx.AsyncClient,
                  start_wall_ms: float, speed: float) -> None:
     loop = asyncio.get_event_loop()
-    real_start_ms = loop.time() * 1000
+    items: list[tuple[str, dict]] = []
     while True:
         endpoint, payload = await sink.queue.get()
         if endpoint is None:
-            return
+            break
+        items.append((endpoint, payload))
+    paced = [item for item in items if item[0] != "/api/v1/ingest/clips"]
+    clips = [item for item in items if item[0] == "/api/v1/ingest/clips"]
+    paced.sort(key=lambda item: _wall_target_ms(item[1], start_wall_ms))
+    real_start_ms = loop.time() * 1000
+    for endpoint, payload in [*paced, *clips]:
         script_offset_ms = _wall_target_ms(payload, start_wall_ms)
         target_real_ms = real_start_ms + script_offset_ms / speed
         delay_s = (target_real_ms - loop.time() * 1000) / 1000

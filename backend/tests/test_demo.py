@@ -1,11 +1,11 @@
 """演示重放控制测试：场景列表、启动、事件入库、断网补传与中止。"""
 from sqlalchemy import select
 
+from app.core.timeutil import parse_iso
 from app.db.base import session_scope
 from app.models.entities import EdgeEvent
-from tests.conftest import device_headers, logged_in, wait_for
 
-from tests.conftest import device_headers, logged_in, wait_for
+from tests.conftest import logged_in, wait_for
 
 
 async def test_demo_scenarios_listed(client):
@@ -134,6 +134,38 @@ async def test_demo_run_reports_outbox_pending(client):
 
         body = await wait_for(poll, timeout=15, interval=0.2)
         assert body["outbox_pending"] > 0
+
+
+async def test_demo_run_delivers_events_in_script_order(client):
+    """speed=1.0 重放：事件按剧本时间交错送达，疑似与确认入库间隔 >= 1s。"""
+    async with logged_in(client, "demo") as headers:
+        resp = await client.post("/api/v1/demo/runs", headers=headers,
+                                 json={"scenario_id": "fall_getup",
+                                       "elder_id": "eld_demo_01", "speed": 1.0})
+        assert resp.status_code == 201
+
+        async def poll():
+            async with session_scope() as session:
+                rows = (await session.execute(
+                    select(EdgeEvent.type, EdgeEvent.received_at)
+                    .where(EdgeEvent.source == "replay")
+                    .order_by(EdgeEvent.evt_seq)
+                )).all()
+            types = {event_type for event_type, _ in rows}
+            if {"fall.suspected", "fall.confirmed", "alarm.cleared"} <= types:
+                return rows
+            return None
+
+        rows = await wait_for(poll, timeout=10, interval=0.3)
+        received = {event_type: parse_iso(at) for event_type, at in rows}
+        confirmed_gap_s = (
+            received["fall.confirmed"] - received["fall.suspected"]
+        ).total_seconds()
+        cleared_gap_s = (
+            received["alarm.cleared"] - received["fall.confirmed"]
+        ).total_seconds()
+        assert confirmed_gap_s >= 1.0
+        assert cleared_gap_s >= 0.5
 
 
 async def test_demo_run_abort(client):
