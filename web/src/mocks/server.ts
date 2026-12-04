@@ -72,6 +72,16 @@ function getState(): State {
 }
 function save(state: State) { localStorage.setItem(storageKey, JSON.stringify(state)) }
 
+function projectRun(run: MockRun): Run {
+  return {
+    run_id: run.run_id,
+    status: run.status,
+    device_id: run.device_id,
+    // Older mock runs in localStorage predate this field.
+    outbox_pending: run.outbox_pending ?? 0,
+  }
+}
+
 function publish(type: Push['type'], topics: string[], data: Push['data']) {
   for (const topic of topics) {
     const push: Push = { type, topic, ts: timestamp(), data }
@@ -348,12 +358,14 @@ function handleMockRequest(path: string, options: RequestInit): Response {
       }
       const scenario = scenarios.find(s => s.scenario_id === body.scenario_id)
       if (!scenario) return error(404, '场景不存在')
-      const run: MockRun = { run_id: crypto.randomUUID(), status: 'running', device_id: DEMO_DEVICE, updatedAt: Date.now() }
+      const run: MockRun = {
+        run_id: crypto.randomUUID(), status: 'running', device_id: DEMO_DEVICE, outbox_pending: 0, updatedAt: Date.now(),
+      }
       state.runs = [run, ...state.runs.filter(item => item.status !== 'running')].slice(0, 30)
       save(state)
       const speed = Math.max(0.25, Math.min(20, Number(body.speed) || 1))
       startScenario(run, scenario.scenario_id, scenario.duration_s, speed, !!body.simulate_outage || scenario.scenario_id === 'outage_replay')
-      return response(run, 201)
+      return response(projectRun(run), 201)
     }
     const run = state.runs.find(r => r.run_id === route)
     if (!run) return error(404, '演示任务不存在')
@@ -367,7 +379,7 @@ function handleMockRequest(path: string, options: RequestInit): Response {
       save(state)
       return response(undefined, 204)
     }
-    return response(run)
+    return response(projectRun(run))
   }
   return error(404, '模拟接口无此资源')
 }
