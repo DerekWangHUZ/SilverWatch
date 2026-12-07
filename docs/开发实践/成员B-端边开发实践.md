@@ -71,7 +71,7 @@
 
 ### datasets
 
-- `datasets/synthetic/`：11 组合成场景（自固件离线测试数据迁入），`fall_lying.csv` 冲击帧幅值校准为 3.42 g。
+- `datasets/synthetic/`：11 组合成场景（自固件离线测试数据迁入），`fall_lying.csv` 冲击帧为 `(3.40, -1.80, 2.60) g`，合加速度 4.64 g。
 - `datasets/real/`：预留真机脱敏数据入库目录（空），入库规范见 `datasets/README.md`。
 
 ### 验证输出（实测记录）

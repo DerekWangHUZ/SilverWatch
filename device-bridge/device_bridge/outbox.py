@@ -57,6 +57,14 @@ class Outbox:
         self._conn.commit()
         return cursor.lastrowid
 
+    def replace_status(self, boot_id: int, endpoint: str, payload: dict) -> int:
+        self._conn.execute(
+            "DELETE FROM outbox WHERE priority = 2 AND boot_id = ? AND endpoint = ?",
+            (boot_id, endpoint),
+        )
+        self._conn.commit()
+        return self.enqueue(2, boot_id, 0, endpoint, payload)
+
     def pending(self) -> list[OutboxItem]:
         rows = self._conn.execute(
             "SELECT id, priority, boot_id, evt_seq, endpoint, payload_json, attempts "

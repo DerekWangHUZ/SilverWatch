@@ -5,10 +5,15 @@
 #include <math.h>
 #include <WiFiUdp.h>
 #include "esp32-hal-ledc.h"
+#include "driver/gpio.h"
+#include "driver/ledc.h"
+#include "driver/rtc_io.h"
 #include "esp_heap_caps.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "soc/gpio_reg.h"
 
 #include "board_config.h"
 
@@ -58,6 +63,36 @@ SemaphoreHandle_t captureDoneSemaphore = nullptr;
 TaskHandle_t captureTaskHandle = nullptr;
 bool cameraReady = false;
 bool commandPortReady = false;
+uint32_t cameraInitError = 0;
+uint8_t cameraInitAttempts = 0;
+uint8_t cameraXclkMhz = 0;
+int8_t cameraDiagSda = -1;
+int8_t cameraDiagScl = -1;
+int16_t cameraDiagProbe30 = -1;
+uint16_t cameraDiagPid = 0;
+uint8_t cameraDiagFirstAddr = 0;
+uint32_t cameraDiagPsramSize = 0;
+int32_t cameraDiagResetReason = 0;
+uint32_t cameraSoftResetCount = 0;
+int32_t cameraDiagLedcTimerErr = 0;
+int32_t cameraDiagLedcChanErr = 0;
+uint32_t cameraDiagGpio0OutSel = 0;
+uint32_t cameraDiagGpio0HsSel = 0;
+uint8_t cameraDiagGpio32State = 0;
+int8_t cameraDiagBbAck30 = -1;
+int8_t cameraDiagBbHsAck30 = -1;
+uint16_t cameraDiagBbPid = 0;
+uint8_t cameraDiagBbFirstAddr = 0;
+static camera_config_t g_baseCameraConfig = {};
+static bool g_baseCameraConfigReady = false;
+static volatile bool g_cameraRetryBusy = false;
+static volatile bool g_rebootScheduled = false;
+static unsigned long g_rebootAtMs = 0;
+
+static const uint32_t kCamSoftResetMagic = 0x53574341u;
+RTC_NOINIT_ATTR static uint32_t g_camSoftResetMagic;
+RTC_NOINIT_ATTR static uint32_t g_camSoftResetCount;
+unsigned long lastCommandPortAttemptMs = 0;
 
 /*
  * 抓拍链路诊断计数（供 /status 查询，不依赖串口）：
@@ -607,6 +642,470 @@ void checkCaptureCommand() {
   }
 }
 
+#if CAMERA_BOOT_ENABLE
+static void stopCameraXclkPrewarm() {
+  ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0);
+  // HS 预热与诊断固定使用 Timer 1 / Channel 1，与闪光灯（GPIO 4, HS Timer 0 / Channel 0）隔离。
+  ledc_stop(LEDC_HIGH_SPEED_MODE, LEDC_CHANNEL_1, 0);
+  gpio_reset_pin((gpio_num_t)XCLK_GPIO_NUM);
+  pinMode(XCLK_GPIO_NUM, OUTPUT);
+  digitalWrite(XCLK_GPIO_NUM, LOW);
+}
+
+static void startCameraXclkPrewarm(uint32_t freqHz, bool highSpeedMode = false) {
+  ledc_mode_t mode = highSpeedMode ? LEDC_HIGH_SPEED_MODE : LEDC_LOW_SPEED_MODE;
+  ledc_timer_t timer = highSpeedMode ? LEDC_TIMER_1 : LEDC_TIMER_0;
+  ledc_channel_t chan = highSpeedMode ? LEDC_CHANNEL_1 : LEDC_CHANNEL_0;
+
+  ledc_timer_config_t timerConf = {};
+  timerConf.speed_mode = mode;
+  timerConf.duty_resolution = LEDC_TIMER_1_BIT;
+  timerConf.timer_num = timer;
+  timerConf.freq_hz = freqHz;
+  timerConf.clk_cfg = LEDC_AUTO_CLK;
+  cameraDiagLedcTimerErr = (int32_t)ledc_timer_config(&timerConf);
+
+  ledc_channel_config_t chanConf = {};
+  chanConf.gpio_num = XCLK_GPIO_NUM;
+  chanConf.speed_mode = mode;
+  chanConf.channel = chan;
+  chanConf.intr_type = LEDC_INTR_DISABLE;
+  chanConf.timer_sel = timer;
+  chanConf.duty = 1;
+  chanConf.hpoint = 0;
+  cameraDiagLedcChanErr = (int32_t)ledc_channel_config(&chanConf);
+  gpio_set_drive_capability((gpio_num_t)XCLK_GPIO_NUM, GPIO_DRIVE_CAP_3);
+}
+
+static void releaseSccbBusIfStuck(int sdaPin, int sclPin) {
+  pinMode(sdaPin, INPUT_PULLUP);
+  pinMode(sclPin, INPUT_PULLUP);
+  delayMicroseconds(20);
+
+  if (digitalRead(sdaPin) == LOW) {
+    pinMode(sclPin, OUTPUT_OPEN_DRAIN);
+    for (int i = 0; i < 9; i++) {
+      digitalWrite(sclPin, LOW);
+      delayMicroseconds(10);
+      digitalWrite(sclPin, HIGH);
+      delayMicroseconds(10);
+      if (digitalRead(sdaPin) == HIGH) {
+        break;
+      }
+    }
+    pinMode(sdaPin, OUTPUT_OPEN_DRAIN);
+    digitalWrite(sdaPin, LOW);
+    delayMicroseconds(10);
+    digitalWrite(sclPin, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(sdaPin, HIGH);
+    delayMicroseconds(10);
+  }
+
+  pinMode(sdaPin, INPUT_PULLUP);
+  pinMode(sclPin, INPUT_PULLUP);
+}
+
+static void configurePwdnPinLow() {
+  if (PWDN_GPIO_NUM < 0) {
+    return;
+  }
+  rtc_gpio_deinit((gpio_num_t)PWDN_GPIO_NUM);
+  gpio_config_t ioConf = {};
+  ioConf.pin_bit_mask = (1ULL << PWDN_GPIO_NUM);
+  ioConf.mode = GPIO_MODE_INPUT_OUTPUT;
+  ioConf.pull_up_en = GPIO_PULLUP_DISABLE;
+  ioConf.pull_down_en = GPIO_PULLDOWN_DISABLE;
+  ioConf.intr_type = GPIO_INTR_DISABLE;
+  gpio_config(&ioConf);
+  gpio_set_level((gpio_num_t)PWDN_GPIO_NUM, 0);
+}
+
+static void powerCycleCamera(uint32_t offMs, uint32_t onMs, uint32_t xclkHz,
+                             bool highSpeedMode = false) {
+  stopCameraXclkPrewarm();
+  gpio_reset_pin((gpio_num_t)SIOD_GPIO_NUM);
+  gpio_reset_pin((gpio_num_t)SIOC_GPIO_NUM);
+  pinMode(SIOD_GPIO_NUM, INPUT_PULLUP);
+  pinMode(SIOC_GPIO_NUM, INPUT_PULLUP);
+
+  if (PWDN_GPIO_NUM >= 0) {
+    rtc_gpio_deinit((gpio_num_t)PWDN_GPIO_NUM);
+    gpio_config_t ioConf = {};
+    ioConf.pin_bit_mask = (1ULL << PWDN_GPIO_NUM);
+    ioConf.mode = GPIO_MODE_INPUT_OUTPUT;
+    ioConf.pull_up_en = GPIO_PULLUP_DISABLE;
+    ioConf.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    ioConf.intr_type = GPIO_INTR_DISABLE;
+    gpio_config(&ioConf);
+    gpio_set_drive_capability((gpio_num_t)PWDN_GPIO_NUM, GPIO_DRIVE_CAP_3);
+
+    if (offMs > 0) {
+      gpio_set_level((gpio_num_t)PWDN_GPIO_NUM, 1);
+      delay(offMs);
+    }
+    gpio_set_level((gpio_num_t)PWDN_GPIO_NUM, 0);
+    delay(50);
+  }
+
+  if (onMs > 0) {
+    startCameraXclkPrewarm(xclkHz, highSpeedMode);
+    delay(onMs);
+  }
+  releaseSccbBusIfStuck(SIOD_GPIO_NUM, SIOC_GPIO_NUM);
+}
+
+// 独立软件模拟 SCCB（~20 kHz，开漏+上拉），用于绕过 ESP-IDF I2C 驱动直接核验总线应答与 PID。
+static void bbSccbDelay() {
+  delayMicroseconds(25);
+}
+
+static void bbSccbInitPins() {
+  pinMode(SIOD_GPIO_NUM, OUTPUT_OPEN_DRAIN);
+  pinMode(SIOC_GPIO_NUM, OUTPUT_OPEN_DRAIN);
+  digitalWrite(SIOD_GPIO_NUM, HIGH);
+  digitalWrite(SIOC_GPIO_NUM, HIGH);
+  bbSccbDelay();
+}
+
+static void bbSccbStart() {
+  digitalWrite(SIOD_GPIO_NUM, HIGH);
+  digitalWrite(SIOC_GPIO_NUM, HIGH);
+  bbSccbDelay();
+  digitalWrite(SIOD_GPIO_NUM, LOW);
+  bbSccbDelay();
+  digitalWrite(SIOC_GPIO_NUM, LOW);
+  bbSccbDelay();
+}
+
+static void bbSccbStop() {
+  digitalWrite(SIOD_GPIO_NUM, LOW);
+  bbSccbDelay();
+  digitalWrite(SIOC_GPIO_NUM, HIGH);
+  bbSccbDelay();
+  digitalWrite(SIOD_GPIO_NUM, HIGH);
+  bbSccbDelay();
+}
+
+static bool bbSccbWriteByte(uint8_t byte) {
+  for (int bit = 7; bit >= 0; bit--) {
+    digitalWrite(SIOD_GPIO_NUM, (byte & (1u << bit)) ? HIGH : LOW);
+    bbSccbDelay();
+    digitalWrite(SIOC_GPIO_NUM, HIGH);
+    bbSccbDelay();
+    digitalWrite(SIOC_GPIO_NUM, LOW);
+    bbSccbDelay();
+  }
+  digitalWrite(SIOD_GPIO_NUM, HIGH);
+  bbSccbDelay();
+  digitalWrite(SIOC_GPIO_NUM, HIGH);
+  bbSccbDelay();
+  bool ack = (digitalRead(SIOD_GPIO_NUM) == LOW);
+  digitalWrite(SIOC_GPIO_NUM, LOW);
+  bbSccbDelay();
+  return ack;
+}
+
+static uint8_t bbSccbReadByte(bool sendAck) {
+  uint8_t val = 0;
+  digitalWrite(SIOD_GPIO_NUM, HIGH);
+  for (int bit = 7; bit >= 0; bit--) {
+    bbSccbDelay();
+    digitalWrite(SIOC_GPIO_NUM, HIGH);
+    bbSccbDelay();
+    if (digitalRead(SIOD_GPIO_NUM) == HIGH) {
+      val |= (uint8_t)(1u << bit);
+    }
+    digitalWrite(SIOC_GPIO_NUM, LOW);
+  }
+  digitalWrite(SIOD_GPIO_NUM, sendAck ? LOW : HIGH);
+  bbSccbDelay();
+  digitalWrite(SIOC_GPIO_NUM, HIGH);
+  bbSccbDelay();
+  digitalWrite(SIOC_GPIO_NUM, LOW);
+  bbSccbDelay();
+  digitalWrite(SIOD_GPIO_NUM, HIGH);
+  return val;
+}
+
+static bool bbSccbProbe(uint8_t addr7) {
+  bbSccbStart();
+  bool ack = bbSccbWriteByte((uint8_t)(addr7 << 1));
+  bbSccbStop();
+  return ack;
+}
+
+static bool bbSccbWriteReg(uint8_t addr7, uint8_t reg, uint8_t val) {
+  bbSccbStart();
+  bool ok = bbSccbWriteByte((uint8_t)(addr7 << 1));
+  if (ok) ok = bbSccbWriteByte(reg);
+  if (ok) ok = bbSccbWriteByte(val);
+  bbSccbStop();
+  return ok;
+}
+
+static bool bbSccbReadReg(uint8_t addr7, uint8_t reg, uint8_t *val) {
+  if (!val) {
+    return false;
+  }
+  bbSccbStart();
+  bool ok = bbSccbWriteByte((uint8_t)(addr7 << 1));
+  if (ok) ok = bbSccbWriteByte(reg);
+  bbSccbStop();
+  if (!ok) {
+    return false;
+  }
+  bbSccbStart();
+  ok = bbSccbWriteByte((uint8_t)((addr7 << 1) | 0x01u));
+  if (ok) {
+    *val = bbSccbReadByte(false);
+  }
+  bbSccbStop();
+  return ok;
+}
+
+static void runCameraSccbDiagnostics() {
+  cameraDiagPsramSize = (uint32_t)ESP.getPsramSize();
+  cameraDiagResetReason = (int32_t)esp_reset_reason();
+
+  configurePwdnPinLow();
+  delay(50);
+  if (PWDN_GPIO_NUM >= 32) {
+    uint32_t bitMask = (1ULL << (PWDN_GPIO_NUM - 32));
+    uint8_t en = (REG_READ(GPIO_ENABLE1_REG) & bitMask) ? 1u : 0u;
+    uint8_t out = (REG_READ(GPIO_OUT1_REG) & bitMask) ? 1u : 0u;
+    uint8_t in = (REG_READ(GPIO_IN1_REG) & bitMask) ? 1u : 0u;
+    cameraDiagGpio32State = (uint8_t)((en << 2) | (out << 1) | in);
+  } else {
+    cameraDiagGpio32State = 0;
+  }
+
+  startCameraXclkPrewarm(10000000, false);
+  delay(100);
+  cameraDiagGpio0OutSel = (uint32_t)(REG_READ(GPIO_FUNC0_OUT_SEL_CFG_REG) & 0x1FFu);
+
+  pinMode(SIOD_GPIO_NUM, INPUT_PULLUP);
+  pinMode(SIOC_GPIO_NUM, INPUT_PULLUP);
+  delayMicroseconds(20);
+  cameraDiagSda = (int8_t)digitalRead(SIOD_GPIO_NUM);
+  cameraDiagScl = (int8_t)digitalRead(SIOC_GPIO_NUM);
+
+  TwoWire diagWire(1);
+  diagWire.begin(SIOD_GPIO_NUM, SIOC_GPIO_NUM, 50000);
+  diagWire.setTimeOut(50);
+
+  diagWire.beginTransmission(0x30);
+  cameraDiagProbe30 = (int16_t)diagWire.endTransmission();
+
+  cameraDiagPid = 0;
+  if (cameraDiagProbe30 == 0) {
+    diagWire.beginTransmission(0x30);
+    diagWire.write(0xFF);
+    diagWire.write(0x01);
+    diagWire.endTransmission();
+
+    uint8_t pidHi = 0;
+    uint8_t pidLo = 0;
+    diagWire.beginTransmission(0x30);
+    diagWire.write(0x0A);
+    if (diagWire.endTransmission(false) == 0 &&
+        diagWire.requestFrom((uint8_t)0x30, (size_t)1, true) == 1) {
+      pidHi = diagWire.read();
+    }
+    diagWire.beginTransmission(0x30);
+    diagWire.write(0x0B);
+    if (diagWire.endTransmission(false) == 0 &&
+        diagWire.requestFrom((uint8_t)0x30, (size_t)1, true) == 1) {
+      pidLo = diagWire.read();
+    }
+    cameraDiagPid = (uint16_t)(((uint16_t)pidHi << 8) | pidLo);
+  }
+
+  cameraDiagFirstAddr = 0;
+  for (uint8_t addr = 0x08; addr <= 0x77; addr++) {
+    diagWire.beginTransmission(addr);
+    if (diagWire.endTransmission() == 0) {
+      cameraDiagFirstAddr = addr;
+      break;
+    }
+  }
+  diagWire.end();
+
+  // 软件 bit-bang SCCB（~20 kHz）复测：确认在低速标准 SCCB 2-phase 时序下的应答情况
+  bbSccbInitPins();
+  cameraDiagBbAck30 = bbSccbProbe(0x30) ? 1 : 0;
+  cameraDiagBbPid = 0;
+  cameraDiagBbFirstAddr = 0;
+  if (cameraDiagBbAck30 == 1) {
+    bbSccbWriteReg(0x30, 0xFF, 0x01);
+    uint8_t pidHi = 0;
+    uint8_t pidLo = 0;
+    bbSccbReadReg(0x30, 0x0A, &pidHi);
+    bbSccbReadReg(0x30, 0x0B, &pidLo);
+    cameraDiagBbPid = (uint16_t)(((uint16_t)pidHi << 8) | pidLo);
+  } else {
+    for (uint8_t addr = 0x08; addr <= 0x77; addr++) {
+      if (bbSccbProbe(addr)) {
+        cameraDiagBbFirstAddr = addr;
+        break;
+      }
+    }
+  }
+
+  // 切换至 LEDC HIGH_SPEED 模式（Timer 1 / Channel 1）复测 GPIO 0 XCLK 输出与 bit-bang 应答
+  stopCameraXclkPrewarm();
+  startCameraXclkPrewarm(10000000, true);
+  delay(50);
+  cameraDiagGpio0HsSel = (uint32_t)(REG_READ(GPIO_FUNC0_OUT_SEL_CFG_REG) & 0x1FFu);
+  bbSccbInitPins();
+  cameraDiagBbHsAck30 = bbSccbProbe(0x30) ? 1 : 0;
+
+  stopCameraXclkPrewarm();
+  pinMode(SIOD_GPIO_NUM, INPUT_PULLUP);
+  pinMode(SIOC_GPIO_NUM, INPUT_PULLUP);
+}
+
+static void configureCameraSensorAfterInit(const camera_config_t &cfg) {
+  sensor_t *s = esp_camera_sensor_get();
+  if (s != NULL) {
+    if (s->id.PID == OV3660_PID) {
+      s->set_vflip(s, 1);
+      s->set_brightness(s, 1);
+      s->set_saturation(s, -2);
+    }
+
+    // 默认使用低分辨率，减轻卡顿
+    if (cfg.pixel_format == PIXFORMAT_JPEG) {
+      s->set_framesize(s, FRAMESIZE_QVGA);
+    }
+
+#if defined(CAMERA_MODEL_M5STACK_WIDE) || defined(CAMERA_MODEL_M5STACK_ESP32CAM)
+    s->set_vflip(s, 1);
+    s->set_hmirror(s, 1);
+#endif
+
+#if defined(CAMERA_MODEL_ESP32S3_EYE)
+    s->set_vflip(s, 1);
+#endif
+  }
+}
+
+static esp_err_t initCameraWithCleanPowerCycle(const camera_config_t &baseConfig) {
+  struct AttemptSpec {
+    bool cleanDirect;
+    uint32_t offMs;
+    uint32_t onMs;
+    uint32_t xclkHz;
+    bool useDriverPwdn;
+  };
+  static const AttemptSpec kAttempts[] = {
+    {true,  0u,   0u,   20000000u, true},
+    {false, 250u, 150u, 10000000u, false},
+    {false, 400u, 200u, 16000000u, true},
+    {false, 500u, 250u, 8000000u,  true},
+  };
+
+  esp_err_t err = ESP_FAIL;
+  const size_t nAttempts = sizeof(kAttempts) / sizeof(kAttempts[0]);
+  for (size_t i = 0; i < nAttempts; i++) {
+    cameraInitAttempts++;
+    cameraXclkMhz = (uint8_t)(kAttempts[i].xclkHz / 1000000u);
+    if (i > 0) {
+      esp_camera_deinit();
+    }
+    if (!kAttempts[i].cleanDirect) {
+      powerCycleCamera(kAttempts[i].offMs, kAttempts[i].onMs, kAttempts[i].xclkHz, false);
+    }
+
+    camera_config_t cfg = baseConfig;
+    cfg.xclk_freq_hz = (int)kAttempts[i].xclkHz;
+    cfg.pin_pwdn = kAttempts[i].useDriverPwdn ? PWDN_GPIO_NUM : -1;
+
+    err = esp_camera_init(&cfg);
+    Serial.printf("[CAMERA] attempt %u (xclk=%uMHz, drv_pwdn=%u, direct=%u) -> 0x%x\n",
+                  (unsigned)cameraInitAttempts,
+                  (unsigned)cameraXclkMhz,
+                  kAttempts[i].useDriverPwdn ? 1u : 0u,
+                  kAttempts[i].cleanDirect ? 1u : 0u,
+                  err);
+    Serial.flush();
+    if (err == ESP_OK) {
+      return ESP_OK;
+    }
+  }
+
+  runCameraSccbDiagnostics();
+  return err;
+}
+
+bool retryCameraInitRuntime(int xclkMhz, int pwdnOffMs, int prewarmMs,
+                            bool useDriverPwdn, bool useHsPrewarm) {
+  if (cameraReady) {
+    return true;
+  }
+  if (!g_baseCameraConfigReady || g_cameraRetryBusy) {
+    return false;
+  }
+  g_cameraRetryBusy = true;
+
+  if (xclkMhz < 4) xclkMhz = 4;
+  if (xclkMhz > 24) xclkMhz = 24;
+  if (pwdnOffMs < 0) pwdnOffMs = 0;
+  if (pwdnOffMs > 2000) pwdnOffMs = 2000;
+  if (prewarmMs < 0) prewarmMs = 0;
+  if (prewarmMs > 1000) prewarmMs = 1000;
+
+  esp_camera_deinit();
+
+  uint32_t xclkHz = (uint32_t)xclkMhz * 1000000u;
+  if (pwdnOffMs > 0 || prewarmMs > 0 || useHsPrewarm) {
+    powerCycleCamera((uint32_t)pwdnOffMs, (uint32_t)prewarmMs, xclkHz, useHsPrewarm);
+    if (useHsPrewarm) {
+      ledc_stop(LEDC_HIGH_SPEED_MODE, LEDC_CHANNEL_1, 0);
+      gpio_reset_pin((gpio_num_t)XCLK_GPIO_NUM);
+    }
+  }
+
+  camera_config_t cfg = g_baseCameraConfig;
+  cfg.xclk_freq_hz = (int)xclkHz;
+  cfg.pin_pwdn = useDriverPwdn ? PWDN_GPIO_NUM : -1;
+
+  cameraInitAttempts++;
+  cameraXclkMhz = (uint8_t)xclkMhz;
+  esp_err_t err = esp_camera_init(&cfg);
+  cameraInitError = (uint32_t)err;
+  Serial.printf("[CAMERA] runtime retry #%u (xclk=%dMHz, pwdn=%d, pre=%d, drv=%u, hs=%u) -> 0x%x\n",
+                (unsigned)cameraInitAttempts,
+                xclkMhz, pwdnOffMs, prewarmMs,
+                useDriverPwdn ? 1u : 0u,
+                useHsPrewarm ? 1u : 0u,
+                err);
+  Serial.flush();
+
+  if (err == ESP_OK) {
+    cameraReady = true;
+    configureCameraSensorAfterInit(cfg);
+    g_cameraRetryBusy = false;
+    return true;
+  }
+
+  runCameraSccbDiagnostics();
+  g_cameraRetryBusy = false;
+  return false;
+}
+
+void scheduleCameraRebootRuntime() {
+  if (g_camSoftResetMagic != kCamSoftResetMagic) {
+    g_camSoftResetMagic = kCamSoftResetMagic;
+    g_camSoftResetCount = 0;
+  }
+  g_camSoftResetCount++;
+  cameraSoftResetCount = g_camSoftResetCount;
+  g_rebootAtMs = millis() + 250u;
+  g_rebootScheduled = true;
+}
+#endif
+
 // ===========================
 // 主程序
 // ===========================
@@ -638,6 +1137,22 @@ void setup() {
     volatile uint32_t *brown_out_reg = (volatile uint32_t *)0x3ff480d4u;
     *brown_out_reg = 0u;
   }
+
+  // 追踪冷启与受控软复位状态：同一冷启周期内仅允许自动软复位一次，防止重启循环。
+  cameraDiagResetReason = (int32_t)esp_reset_reason();
+  if (cameraDiagResetReason == (int32_t)ESP_RST_POWERON ||
+      g_camSoftResetMagic != kCamSoftResetMagic) {
+    g_camSoftResetMagic = kCamSoftResetMagic;
+    g_camSoftResetCount = 0;
+  }
+  cameraSoftResetCount = g_camSoftResetCount;
+
+  // 在摄像头初始化前脱离 GPIO14/15 的默认 JTAG 复用并留出启动稳定窗口。
+  gpio_reset_pin(GPIO_NUM_14);
+  gpio_reset_pin(GPIO_NUM_15);
+  pinMode(14, INPUT_PULLUP);
+  pinMode(15, INPUT_PULLUP);
+  delay(300);
 
   latestPhotoMutex = xSemaphoreCreateMutex();
 
@@ -719,9 +1234,12 @@ void setup() {
   pinMode(14, INPUT_PULLUP);
 #endif
 
-  // 启动摄像头
+  // 启动摄像头：首轮直接初始化基线配置，失败后再执行 PWDN 上电复位与多频 XCLK 恢复
+  g_baseCameraConfig = config;
+  g_baseCameraConfigReady = true;
   startupStep("CAMERA: esp_camera_init ENTER");
-  esp_err_t err = esp_camera_init(&config);
+  esp_err_t err = initCameraWithCleanPowerCycle(config);
+  cameraInitError = (uint32_t)err;
   Serial.printf("[CAMERA] esp_camera_init RETURN 0x%x\n", err);
   Serial.flush();
 
@@ -729,30 +1247,7 @@ void setup() {
     Serial.printf("Camera init failed with error 0x%x\n", err);
   } else {
     cameraReady = true;
-
-    sensor_t *s = esp_camera_sensor_get();
-
-    if (s != NULL) {
-      if (s->id.PID == OV3660_PID) {
-        s->set_vflip(s, 1);
-        s->set_brightness(s, 1);
-        s->set_saturation(s, -2);
-      }
-
-      // 默认使用低分辨率，减轻卡顿
-      if (config.pixel_format == PIXFORMAT_JPEG) {
-        s->set_framesize(s, FRAMESIZE_QVGA);
-      }
-
-#if defined(CAMERA_MODEL_M5STACK_WIDE) || defined(CAMERA_MODEL_M5STACK_ESP32CAM)
-      s->set_vflip(s, 1);
-      s->set_hmirror(s, 1);
-#endif
-
-#if defined(CAMERA_MODEL_ESP32S3_EYE)
-      s->set_vflip(s, 1);
-#endif
-    }
+    configureCameraSensorAfterInit(config);
 
     /*
      * 摄像头自检：初始化成功后立刻试着取一帧并打印结果。
@@ -844,14 +1339,32 @@ void setup() {
     Serial.println("MPU没有连接，摄像头仍会继续运行");
   }
 
+#if CAMERA_BOOT_ENABLE
+  // 若启动首阶段摄像头未就绪，在 MPU 完成 I2C0 初始化后再执行一次复试；
+  // 仍未就绪且当前处于首次冷启（ESP_RST_POWERON）时，执行一次受控软复位。
+  if (!cameraReady && g_baseCameraConfigReady) {
+    startupStep("CAMERA: post-MPU recovery attempt ENTER");
+    if (retryCameraInitRuntime(20, 300, 150, true, false)) {
+      Serial.println("[CAMERA] post-MPU recovery OK");
+      Serial.flush();
+    } else if (cameraDiagResetReason == (int32_t)ESP_RST_POWERON &&
+               g_camSoftResetCount == 0u) {
+      g_camSoftResetCount = 1u;
+      cameraSoftResetCount = g_camSoftResetCount;
+      Serial.println("[CAMERA] cold-boot init failed, performing single controlled esp_restart()");
+      Serial.flush();
+      delay(200);
+      esp_restart();
+    }
+  }
+#endif
+
   /*
    * MPU 初始化后的摄像头自检。
    *
-   * MPUWire 是 TwoWire(0)，与摄像头 SCCB 共用 I2C 控制器 0（引脚不同：
-   * MPU 用 GPIO14/15，SCCB 用 GPIO26/27）。若 TwoWire::begin() 重置了
-   * 整个控制器并影响 SCCB，摄像头会在这里失去响应。加一次取帧自检，
-   * 让「接上 MPU 导致摄像头失效」这种情况在串口里立刻可见，
-   * 不必等到网页报错才发现。
+   * MPUWire 使用 I2C 控制器 0（GPIO14/15），摄像头 SCCB 使用 I2C 控制器 1
+   * （GPIO26/27），两者控制器与引脚彼此独立。在 MPU 启动后执行一次取帧自检，
+   * 确认两个外设总线互不干扰。
    */
   if (cameraReady) {
     camera_fb_t *probe3 = esp_camera_fb_get();
@@ -960,6 +1473,7 @@ void setup() {
   udp.stop();
   delay(20);
   commandPortReady = udp.begin(localUdpPort) != 0;
+  lastCommandPortAttemptMs = millis();
   Serial.printf("抓拍命令监听：UDP %u -> %s\n", localUdpPort,
                 commandPortReady ? "OK" : "FAIL");
   Serial.flush();
@@ -1001,12 +1515,9 @@ void setup() {
  * 策略：每 3 秒检查一次，连续 6 秒未连上就重新 WiFi.begin()；
  * 重连成功后重新绑定 UDP 8889 命令端口（socket 可能已失效）。
  *
- * 关于本函数内的 delay(20)/delay(50)（2026-10-25 评估保留）：
- *   它们只发生在「链路切换」时刻（掉线重连 / 恢复重绑端口），此时
- *   数据流本已中断，主循环最多漂移 50ms（丢 1~2 个采样点）无实际
- *   影响；而 socket 清理与 config->begin 之间的间隔时序是上板验证过
- *   的修复（c5bd068），在无法编译验证的情况下不改动已验证时序。
- *   若日后要把 delay 改成 millis() 状态机，须连板回归抓拍端口修复。
+ * 本函数内的 delay(20)/delay(50) 只发生在「链路切换」时刻（掉线重连 /
+ * 恢复重绑端口），此时数据流本已中断，主循环最多漂移 50ms（丢 1~2 个采样点），
+ * 用于保证 socket 清理与 WiFi.config()->WiFi.begin() 之间的状态间隔时序。
  */
 static void wifi_keepalive(void)
 {
@@ -1027,6 +1538,7 @@ static void wifi_keepalive(void)
       udp.stop();
       delay(20);
       commandPortReady = udp.begin(localUdpPort) != 0;
+      lastCommandPortAttemptMs = millis();
       Serial.printf("[WIFI] reconnected, ip=%s cmd_port=%s\n",
                     WiFi.localIP().toString().c_str(),
                     commandPortReady ? "OK" : "FAIL");
@@ -1063,7 +1575,33 @@ static void wifi_keepalive(void)
   }
 }
 
+static void serviceCommandPort(void) {
+  uint32_t now = millis();
+
+  if (commandPortReady || WiFi.status() != WL_CONNECTED ||
+      now - lastCommandPortAttemptMs < 3000u) {
+    return;
+  }
+
+  lastCommandPortAttemptMs = now;
+  udp.stop();
+  delay(20);
+  commandPortReady = udp.begin(localUdpPort) != 0;
+  Serial.printf("[UDP] command port retry: %s\n",
+                commandPortReady ? "OK" : "FAIL");
+  Serial.flush();
+}
+
 void loop() {
+#if CAMERA_BOOT_ENABLE
+  if (g_rebootScheduled && (int32_t)(millis() - g_rebootAtMs) >= 0) {
+    g_rebootScheduled = false;
+    Serial.println("[SYSTEM] executing scheduled esp_restart()");
+    Serial.flush();
+    esp_restart();
+  }
+#endif
+
   // 非阻塞推进闪光预热、提交抓拍和关闭闪光灯。
   serviceCapture();
 
@@ -1072,6 +1610,9 @@ void loop() {
 
   // WiFi 断线自愈（基站重启后自动重连，无需人工断电）
   wifi_keepalive();
+
+  // 8889 绑定失败时按固定间隔重试，避免抓拍端口永久不可用
+  serviceCommandPort();
 
   // 每20毫秒读取并发送一次MPU数据，即50Hz
   if (mpuReady && millis() - lastMpuReadTime >= 20) {

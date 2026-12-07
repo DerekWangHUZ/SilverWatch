@@ -634,6 +634,16 @@ export interface components {
              * @default idle
              */
             current_edge_state: string;
+            /**
+             * Frames Ok
+             * @default 0
+             */
+            frames_ok: number;
+            /**
+             * Frames Bad
+             * @default 0
+             */
+            frames_bad: number;
         };
         /** ElderCard */
         ElderCard: {

@@ -110,6 +110,8 @@ async def list_devices(user: CurrentUser, db: DbDep) -> DeviceListResponse:
             csi_mode=d.csi_mode,
             fw_version=d.fw_version,
             current_edge_state=d.current_edge_state,
+            frames_ok=d.frames_ok,
+            frames_bad=d.frames_bad,
         )
         for d in devices
     ]
@@ -134,6 +136,8 @@ async def device_detail(device_id: str, user: CurrentUser, db: DbDep) -> DeviceD
         csi_mode=d.csi_mode,
         fw_version=d.fw_version,
         current_edge_state=d.current_edge_state,
+        frames_ok=d.frames_ok,
+        frames_bad=d.frames_bad,
         last_boot_id=d.last_boot_id,
         last_evt_seq=d.last_evt_seq,
         last_heartbeat_at=d.last_heartbeat_at or None,

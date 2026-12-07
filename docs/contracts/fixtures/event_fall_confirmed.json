@@ -8,8 +8,8 @@
   "occurred_at": "2026-12-03T10:00:02.017+08:00",
   "time_quality": "estimated",
   "body": {
-    "event_id": "bs-a1b2c3:42:17",
-    "evt_seq": 17,
+    "event_id": "bs-a1b2c3:42:1",
+    "evt_seq": 1,
     "type": "fall.confirmed",
     "replayed_after_outage": false,
     "payload": {

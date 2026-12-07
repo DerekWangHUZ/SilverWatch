@@ -41,13 +41,27 @@ typedef struct {
     uint8_t  state;
 } cloud_tel_frame_t;
 
+typedef struct {
+    uint32_t uptime_ms;
+    uint8_t  state;
+    bool     wearable_link;
+    uint32_t frames_ok;
+    uint32_t frames_bad;
+    uint32_t sd_drop;
+    bool     oled_ok;
+    bool     sd_ok;
+    const char *sd_file;
+    const char *csi_mode;
+} cloud_status_snapshot_t;
+
 /* 启动：读取 NVS boot_id、创建事件环形缓冲与 cloud_task、绑定 UDP 8890。 */
 esp_err_t cloud_uplink_start(void);
 
 /* 生产者接口：只拷贝入环形缓冲，不做任何网络或阻塞操作。 */
 void cloud_uplink_push_event(cloud_evt_type_t type, const fall_detector_t *det,
-                             uint32_t now_ms, uint16_t seq);
+                             uint32_t now_ms, uint16_t seq, bool alarm_locked);
 void cloud_uplink_push_tel(const cloud_tel_frame_t *frame);
+void cloud_uplink_set_status(const cloud_status_snapshot_t *status);
 
 /* 最近一次 HELLO 的桥地址是否仍在有效期内（统计与调试用）。 */
 bool cloud_uplink_bridge_online(void);

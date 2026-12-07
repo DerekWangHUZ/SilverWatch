@@ -65,11 +65,11 @@ class DeviceOut(BaseModel):
     csi_mode: str = "stub"
     fw_version: str = ""
     current_edge_state: str = "idle"
+    frames_ok: int = 0
+    frames_bad: int = 0
 
 
 class DeviceDetailOut(DeviceOut):
-    frames_ok: int = 0
-    frames_bad: int = 0
     last_boot_id: int = 0
     last_evt_seq: int = 0
     last_heartbeat_at: str | None = None

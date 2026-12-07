@@ -35,7 +35,7 @@ async def test_events_batch_accepted_and_incident_created(client):
                              headers=HDRS)
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["accepted"] == ["bs-a1b2c3:42:17"]
+    assert body["accepted"] == ["bs-a1b2c3:42:1"]
     assert body["duplicates"] == [] and body["rejected"] == []
 
     async with logged_in(client, "caregiver_demo") as headers:
@@ -57,7 +57,7 @@ async def test_duplicate_events_idempotent(client):
         assert resp.status_code == 200
     body = resp.json()
     assert body["accepted"] == []
-    assert body["duplicates"] == ["bs-a1b2c3:42:17"]
+    assert body["duplicates"] == ["bs-a1b2c3:42:1"]
 
     # 幂等去重：重复上报不产生第二个工单
     async with logged_in(client, "caregiver_demo") as headers:
@@ -122,7 +122,7 @@ async def test_telemetry_stored_and_clip_converted(client):
     resp = await client.post("/api/v1/ingest/clips",
                             json=_fixture("clip_fall_lying.json"), headers=HDRS)
     assert resp.status_code == 201, resp.text
-    assert resp.json()["event_id"] == "bs-a1b2c3:42:17"
+    assert resp.json()["event_id"] == "bs-a1b2c3:42:1"
 
     async with logged_in(client, "caregiver_demo") as headers:
         resp = await client.get("/api/v1/incidents", headers=headers)
@@ -165,7 +165,147 @@ async def test_heartbeat_marks_device_online(client):
         resp = await client.get("/api/v1/devices", headers=headers)
         devices = {d["device_id"]: d for d in resp.json()["items"]}
         assert devices["bs-a1b2c3"]["online"] is True
+        assert devices["bs-a1b2c3"]["frames_ok"] == 91820
+        assert devices["bs-a1b2c3"]["frames_bad"] == 0
         assert devices["bs-replay01"]["online"] is False
+
+
+async def test_out_of_order_events_wait_for_missing_sequence(client):
+    boot = _fixture("event_fall_confirmed.json")
+    boot["body"].update({
+        "event_id": "bs-a1b2c3:42:1",
+        "evt_seq": 1,
+        "type": "device.boot",
+        "payload": {
+            "fw_version": "sw-bs-1.0.0", "wifi_role": "softap", "channel": 6,
+            "thresholds": {"impact_g": 3.0, "still_ms": 1500},
+            "peripherals": {"oled_ok": True, "sd_ok": True, "sd_file": "-"},
+        },
+    })
+    confirmed = _fixture("event_fall_confirmed.json")
+    confirmed["body"].update({"evt_seq": 3, "event_id": "bs-a1b2c3:42:3"})
+    cleared = _fixture("event_alarm_cleared.json")
+    cleared["body"].update({"evt_seq": 4, "event_id": "bs-a1b2c3:42:4"})
+
+    resp = await client.post("/api/v1/ingest/events",
+                             json={"items": [cleared]}, headers=HDRS)
+    assert resp.status_code == 200, resp.text
+    async with logged_in(client, "caregiver_demo") as headers:
+        assert (await client.get("/api/v1/incidents", headers=headers)).json()["items"] == []
+
+    suspected = _suspected(seq=2)
+    suspected["body"].update({"event_id": "bs-a1b2c3:42:2", "evt_seq": 2})
+    resp = await client.post("/api/v1/ingest/events",
+                             json={"items": [boot, suspected, confirmed]}, headers=HDRS)
+    assert resp.status_code == 200, resp.text
+    async with logged_in(client, "caregiver_demo") as headers:
+        incidents = (await client.get("/api/v1/incidents", headers=headers)).json()["items"]
+        assert len(incidents) == 1
+        assert incidents[0]["edge_status"] == "cleared_auto_getup"
+
+
+async def test_clip_before_confirmed_event_backfills_incident(client):
+    clip = _fixture("clip_fall_lying.json")
+    clip["body"]["event_id"] = "bs-a1b2c3:42:1"
+    resp = await client.post("/api/v1/ingest/clips", json=clip, headers=HDRS)
+    assert resp.status_code == 201, resp.text
+
+    confirmed = _fixture("event_fall_confirmed.json")
+    confirmed["source"] = "live"
+    confirmed["body"].update({"event_id": "bs-a1b2c3:42:1", "evt_seq": 1})
+    resp = await client.post("/api/v1/ingest/events",
+                             json={"items": [confirmed]}, headers=HDRS)
+    assert resp.status_code == 200, resp.text
+
+    async with logged_in(client, "caregiver_demo") as headers:
+        incidents = (await client.get("/api/v1/incidents", headers=headers)).json()["items"]
+        assert len(incidents) == 1
+        assert incidents[0]["has_clip"] is True
+        resp = await client.get(
+            "/api/v1/incidents/" + incidents[0]["incident_id"] + "/clip", headers=headers)
+        assert resp.status_code == 200
+
+
+async def test_wearable_link_events_update_device(client):
+    def link_event(seq: int, event_type: str, wearable_link: bool) -> dict:
+        env = _fixture("event_fall_confirmed.json")
+        env["source"] = "live"
+        env["body"].update({
+            "event_id": f"bs-a1b2c3:42:{seq}",
+            "evt_seq": seq,
+            "type": event_type,
+            "payload": {"last_seq": 100 + seq, "outage_ms": 3200, "alarm_locked": False},
+        })
+        return env
+
+    boot = _fixture("event_fall_confirmed.json")
+    boot["body"].update({
+        "event_id": "bs-a1b2c3:42:1", "evt_seq": 1, "type": "device.boot",
+        "payload": {
+            "fw_version": "sw-bs-1.0.0", "wifi_role": "softap", "channel": 6,
+            "thresholds": {}, "peripherals": {},
+        },
+    })
+    lost = link_event(2, "wearable.link_lost", False)
+    restored = link_event(3, "wearable.link_restored", True)
+    resp = await client.post("/api/v1/ingest/events",
+                            json={"items": [boot, lost, restored]}, headers=HDRS)
+    assert resp.status_code == 200, resp.text
+
+    async with logged_in(client, "caregiver_demo") as headers:
+        devices = {d["device_id"]: d for d in (
+            await client.get("/api/v1/devices", headers=headers)).json()["items"]}
+        assert devices["bs-a1b2c3"]["wearable_link"] is True
+
+
+async def test_new_boot_restarts_sequence_watermark(client):
+    def event(boot_id: int, seq: int, event_type: str) -> dict:
+        env = _fixture("event_fall_confirmed.json")
+        env["source"] = "live"
+        env["boot_id"] = boot_id
+        env["device_ts_ms"] = 2_000_000 + boot_id * 1_000 + seq
+        env["occurred_at"] = "2026-12-03T10:21:13.000+08:00"
+        env["time_quality"] = "anchored"
+        env["body"].update({
+            "event_id": f"bs-a1b2c3:{boot_id}:{seq}",
+            "evt_seq": seq,
+            "type": event_type,
+            "replayed_after_outage": False,
+        })
+        return env
+
+    first = _fixture("event_fall_confirmed.json")
+    first["body"].update({"event_id": "bs-a1b2c3:42:1", "evt_seq": 1})
+    old_extra = event(42, 2, "fall.cancelled")
+    old_extra["body"]["payload"] = {
+        "to_state": "idle",
+        "impact_ts_ms": 1833050,
+        "duration_ms": 1500,
+        "peak_acc_g": 3.42,
+        "cancel_reason": "motion_resumed",
+    }
+    await client.post("/api/v1/ingest/events",
+                      json={"items": [first, old_extra]}, headers=HDRS)
+
+    new_boot = event(43, 1, "device.boot")
+    new_boot["body"]["payload"] = {
+        "fw_version": "sw-bs-1.0.0", "wifi_role": "softap", "channel": 6,
+        "thresholds": {"impact_g": 3.0, "still_ms": 1500},
+        "peripherals": {"oled_ok": True, "sd_ok": True, "sd_file": "-"},
+    }
+    new_confirmed = event(43, 2, "fall.confirmed")
+    resp = await client.post("/api/v1/ingest/events",
+                             json={"items": [new_boot, new_confirmed]},
+                             headers=HDRS)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["accepted"] == ["bs-a1b2c3:43:1", "bs-a1b2c3:43:2"]
+
+    async with logged_in(client, "caregiver_demo") as headers:
+        detail = (await client.get("/api/v1/devices/bs-a1b2c3", headers=headers)).json()
+        assert detail["last_boot_id"] == 43
+        assert detail["last_evt_seq"] == 2
+        incidents = (await client.get("/api/v1/incidents", headers=headers)).json()["items"]
+        assert len(incidents) == 2
 
 
 async def test_privacy_value_scan_rejects_lan_address(client):

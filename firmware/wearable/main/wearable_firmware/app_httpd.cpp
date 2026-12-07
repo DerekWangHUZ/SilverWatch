@@ -19,6 +19,7 @@
 #include "img_converters.h"
 #include "fb_gfx.h"
 #include "esp32-hal-ledc.h"
+#include "WiFi.h"
 
 /*
  * 抓拍链路诊断计数，定义在 wearable_firmware.ino。
@@ -32,7 +33,33 @@ extern volatile uint32_t g_captureReject;
 extern volatile uint32_t g_captureOk;
 extern volatile uint32_t g_captureFail;
 extern bool cameraReady;
+extern uint32_t cameraInitError;
+extern uint8_t cameraInitAttempts;
+extern uint8_t cameraXclkMhz;
+extern int8_t cameraDiagSda;
+extern int8_t cameraDiagScl;
+extern int16_t cameraDiagProbe30;
+extern uint16_t cameraDiagPid;
+extern uint8_t cameraDiagFirstAddr;
+extern uint32_t cameraDiagPsramSize;
+extern int32_t cameraDiagResetReason;
+extern uint32_t cameraSoftResetCount;
+extern int32_t cameraDiagLedcTimerErr;
+extern int32_t cameraDiagLedcChanErr;
+extern uint32_t cameraDiagGpio0OutSel;
+extern uint32_t cameraDiagGpio0HsSel;
+extern uint8_t cameraDiagGpio32State;
+extern int8_t cameraDiagBbAck30;
+extern int8_t cameraDiagBbHsAck30;
+extern uint16_t cameraDiagBbPid;
+extern uint8_t cameraDiagBbFirstAddr;
+bool retryCameraInitRuntime(int xclkMhz, int pwdnOffMs, int prewarmMs,
+                            bool useDriverPwdn, bool useHsPrewarm);
+void scheduleCameraRebootRuntime();
 extern bool commandPortReady;
+extern bool mpuReady;
+extern volatile uint32_t g_udpSendFail;
+extern uint16_t packetSequence;
 
 // 最近一次UDP触发抓拍的照片由主草图保存。
 // lockLatestPhoto() 成功后，发送结束必须调用 unlockLatestPhoto()。
@@ -523,88 +550,116 @@ static int print_reg(char *p, char *end, sensor_t *s, uint16_t reg, uint32_t mas
   } while (0)
 
 static esp_err_t status_handler(httpd_req_t *req) {
-  static char json_response[1024];
+  static char json_response[2048];
 
   sensor_t *s = esp_camera_sensor_get();
-  /* 摄像头不可用时返回最小 JSON，避免解引用 NULL 崩溃 */
-  if (s == NULL) {
-    static const char kNoCam[] = "{\"camera\":\"unavailable\"}";
-    httpd_resp_set_type(req, "application/json");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-    return httpd_resp_send(req, kNoCam, strlen(kNoCam));
-  }
   char *p = json_response;
   char *end = json_response + sizeof(json_response);
   *p++ = '{';
 
-  if (s->id.PID == OV5640_PID || s->id.PID == OV3660_PID) {
-    for (int reg = 0x3400; reg < 0x3406; reg += 2) {
-      p += print_reg(p, end, s, reg, 0xFFF);  //12 bit
-    }
-    p += print_reg(p, end, s, 0x3406, 0xFF);
+  JSON_APPEND("\"build_id\":\"sw-wearable-1.0.0\",");
+  JSON_APPEND("\"uptime_ms\":%lu,", (unsigned long)millis());
+  JSON_APPEND("\"mpu_ready\":%u,", mpuReady ? 1u : 0u);
+  JSON_APPEND("\"wifi_ready\":%u,", WiFi.status() == WL_CONNECTED ? 1u : 0u);
+  JSON_APPEND("\"packet_sequence\":%u,", (unsigned)packetSequence);
+  JSON_APPEND("\"udp_send_fail\":%u,", (unsigned)g_udpSendFail);
+  JSON_APPEND("\"camera_ready\":%u,", cameraReady ? 1u : 0u);
+  JSON_APPEND("\"camera_init_error\":%u,", (unsigned)cameraInitError);
+  JSON_APPEND("\"camera_init_attempts\":%u,", (unsigned)cameraInitAttempts);
+  JSON_APPEND("\"camera_xclk_mhz\":%u,", (unsigned)cameraXclkMhz);
+  JSON_APPEND("\"reset_reason\":%d,", (int)cameraDiagResetReason);
+  JSON_APPEND("\"soft_reset_count\":%u,", (unsigned)cameraSoftResetCount);
+  JSON_APPEND("\"cmd_port_ready\":%u,", commandPortReady ? 1u : 0u);
+  JSON_APPEND("\"capture_cmd_rx\":%u,", (unsigned)g_captureCmdRx);
+  JSON_APPEND("\"capture_reject\":%u,", (unsigned)g_captureReject);
+  JSON_APPEND("\"capture_ok\":%u,", (unsigned)g_captureOk);
+  JSON_APPEND("\"capture_fail\":%u", (unsigned)g_captureFail);
 
-    p += print_reg(p, end, s, 0x3500, 0xFFFF0);  //16 bit
-    p += print_reg(p, end, s, 0x3503, 0xFF);
-    p += print_reg(p, end, s, 0x350a, 0x3FF);   //10 bit
-    p += print_reg(p, end, s, 0x350c, 0xFFFF);  //16 bit
+  if (s != NULL) {
+    JSON_APPEND(",");
+    if (s->id.PID == OV5640_PID || s->id.PID == OV3660_PID) {
+      for (int reg = 0x3400; reg < 0x3406; reg += 2) {
+        p += print_reg(p, end, s, reg, 0xFFF);  //12 bit
+      }
+      p += print_reg(p, end, s, 0x3406, 0xFF);
 
-    for (int reg = 0x5480; reg <= 0x5490; reg++) {
-      p += print_reg(p, end, s, reg, 0xFF);
+      p += print_reg(p, end, s, 0x3500, 0xFFFF0);  //16 bit
+      p += print_reg(p, end, s, 0x3503, 0xFF);
+      p += print_reg(p, end, s, 0x350a, 0x3FF);   //10 bit
+      p += print_reg(p, end, s, 0x350c, 0xFFFF);  //16 bit
+
+      for (int reg = 0x5480; reg <= 0x5490; reg++) {
+        p += print_reg(p, end, s, reg, 0xFF);
+      }
+
+      for (int reg = 0x5380; reg <= 0x538b; reg++) {
+        p += print_reg(p, end, s, reg, 0xFF);
+      }
+
+      for (int reg = 0x5580; reg < 0x558a; reg++) {
+        p += print_reg(p, end, s, reg, 0xFF);
+      }
+      p += print_reg(p, end, s, 0x558a, 0x1FF);  //9 bit
+    } else if (s->id.PID == OV2640_PID) {
+      p += print_reg(p, end, s, 0xd3, 0xFF);
+      p += print_reg(p, end, s, 0x111, 0xFF);
+      p += print_reg(p, end, s, 0x132, 0xFF);
     }
 
-    for (int reg = 0x5380; reg <= 0x538b; reg++) {
-      p += print_reg(p, end, s, reg, 0xFF);
-    }
-
-    for (int reg = 0x5580; reg < 0x558a; reg++) {
-      p += print_reg(p, end, s, reg, 0xFF);
-    }
-    p += print_reg(p, end, s, 0x558a, 0x1FF);  //9 bit
-  } else if (s->id.PID == OV2640_PID) {
-    p += print_reg(p, end, s, 0xd3, 0xFF);
-    p += print_reg(p, end, s, 0x111, 0xFF);
-    p += print_reg(p, end, s, 0x132, 0xFF);
+    JSON_APPEND("\"xclk\":%u,", s->xclk_freq_hz / 1000000);
+    JSON_APPEND("\"pixformat\":%u,", s->pixformat);
+    JSON_APPEND("\"framesize\":%u,", s->status.framesize);
+    JSON_APPEND("\"quality\":%u,", s->status.quality);
+    JSON_APPEND("\"brightness\":%d,", s->status.brightness);
+    JSON_APPEND("\"contrast\":%d,", s->status.contrast);
+    JSON_APPEND("\"saturation\":%d,", s->status.saturation);
+    JSON_APPEND("\"sharpness\":%d,", s->status.sharpness);
+    JSON_APPEND("\"special_effect\":%u,", s->status.special_effect);
+    JSON_APPEND("\"wb_mode\":%u,", s->status.wb_mode);
+    JSON_APPEND("\"awb\":%u,", s->status.awb);
+    JSON_APPEND("\"awb_gain\":%u,", s->status.awb_gain);
+    JSON_APPEND("\"aec\":%u,", s->status.aec);
+    JSON_APPEND("\"aec2\":%u,", s->status.aec2);
+    JSON_APPEND("\"ae_level\":%d,", s->status.ae_level);
+    JSON_APPEND("\"aec_value\":%u,", s->status.aec_value);
+    JSON_APPEND("\"agc\":%u,", s->status.agc);
+    JSON_APPEND("\"agc_gain\":%u,", s->status.agc_gain);
+    JSON_APPEND("\"gainceiling\":%u,", s->status.gainceiling);
+    JSON_APPEND("\"bpc\":%u,", s->status.bpc);
+    JSON_APPEND("\"wpc\":%u,", s->status.wpc);
+    JSON_APPEND("\"raw_gma\":%u,", s->status.raw_gma);
+    JSON_APPEND("\"lenc\":%u,", s->status.lenc);
+    JSON_APPEND("\"hmirror\":%u,", s->status.hmirror);
+    JSON_APPEND("\"vflip\":%u,", s->status.vflip);
+    JSON_APPEND("\"dcw\":%u,", s->status.dcw);
+    JSON_APPEND("\"colorbar\":%u", s->status.colorbar);
+#if defined(LED_GPIO_NUM)
+    JSON_APPEND(",\"led_intensity\":%u", led_duty);
+#else
+    JSON_APPEND(",\"led_intensity\":%d", -1);
+#endif
+  } else {
+    JSON_APPEND(",\"camera\":\"unavailable\"");
+    JSON_APPEND(",\"psram_size\":%u", (unsigned)cameraDiagPsramSize);
+    JSON_APPEND(",\"ledc_timer_err\":%d", (int)cameraDiagLedcTimerErr);
+    JSON_APPEND(",\"ledc_chan_err\":%d", (int)cameraDiagLedcChanErr);
+    JSON_APPEND(",\"gpio0_out_sel\":%u", (unsigned)cameraDiagGpio0OutSel);
+    JSON_APPEND(",\"gpio0_hs_sel\":%u", (unsigned)cameraDiagGpio0HsSel);
+    JSON_APPEND(",\"gpio32_state\":%u", (unsigned)cameraDiagGpio32State);
+    JSON_APPEND(",\"sccb_sda\":%d", (int)cameraDiagSda);
+    JSON_APPEND(",\"sccb_scl\":%d", (int)cameraDiagScl);
+    JSON_APPEND(",\"sccb_probe_0x30\":%d", (int)cameraDiagProbe30);
+    JSON_APPEND(",\"sccb_pid\":%u", (unsigned)cameraDiagPid);
+    JSON_APPEND(",\"sccb_first_addr\":%u", (unsigned)cameraDiagFirstAddr);
+    JSON_APPEND(",\"bb_ack_0x30\":%d", (int)cameraDiagBbAck30);
+    JSON_APPEND(",\"bb_hs_ack_0x30\":%d", (int)cameraDiagBbHsAck30);
+    JSON_APPEND(",\"bb_pid\":%u", (unsigned)cameraDiagBbPid);
+    JSON_APPEND(",\"bb_first_addr\":%u", (unsigned)cameraDiagBbFirstAddr);
   }
 
-  JSON_APPEND("\"xclk\":%u,", s->xclk_freq_hz / 1000000);
-  JSON_APPEND("\"pixformat\":%u,", s->pixformat);
-  JSON_APPEND("\"framesize\":%u,", s->status.framesize);
-  JSON_APPEND("\"quality\":%u,", s->status.quality);
-  JSON_APPEND("\"brightness\":%d,", s->status.brightness);
-  JSON_APPEND("\"contrast\":%d,", s->status.contrast);
-  JSON_APPEND("\"saturation\":%d,", s->status.saturation);
-  JSON_APPEND("\"sharpness\":%d,", s->status.sharpness);
-  JSON_APPEND("\"special_effect\":%u,", s->status.special_effect);
-  JSON_APPEND("\"wb_mode\":%u,", s->status.wb_mode);
-  JSON_APPEND("\"awb\":%u,", s->status.awb);
-  JSON_APPEND("\"awb_gain\":%u,", s->status.awb_gain);
-  JSON_APPEND("\"aec\":%u,", s->status.aec);
-  JSON_APPEND("\"aec2\":%u,", s->status.aec2);
-  JSON_APPEND("\"ae_level\":%d,", s->status.ae_level);
-  JSON_APPEND("\"aec_value\":%u,", s->status.aec_value);
-  JSON_APPEND("\"agc\":%u,", s->status.agc);
-  JSON_APPEND("\"agc_gain\":%u,", s->status.agc_gain);
-  JSON_APPEND("\"gainceiling\":%u,", s->status.gainceiling);
-  JSON_APPEND("\"bpc\":%u,", s->status.bpc);
-  JSON_APPEND("\"wpc\":%u,", s->status.wpc);
-  JSON_APPEND("\"raw_gma\":%u,", s->status.raw_gma);
-  JSON_APPEND("\"lenc\":%u,", s->status.lenc);
-  JSON_APPEND("\"hmirror\":%u,", s->status.hmirror);
-  JSON_APPEND("\"vflip\":%u,", s->status.vflip);
-  JSON_APPEND("\"dcw\":%u,", s->status.dcw);
-  JSON_APPEND("\"colorbar\":%u", s->status.colorbar);
-#if defined(LED_GPIO_NUM)
-  JSON_APPEND(",\"led_intensity\":%u", led_duty);
-#else
-  JSON_APPEND(",\"led_intensity\":%d", -1);
-#endif
-  /* 抓拍链路诊断（见文件头说明） */
-  JSON_APPEND(",\"camera_ready\":%u", cameraReady ? 1u : 0u);
-  JSON_APPEND(",\"cmd_port_ready\":%u", commandPortReady ? 1u : 0u);
-  JSON_APPEND(",\"capture_cmd_rx\":%u", (unsigned)g_captureCmdRx);
-  JSON_APPEND(",\"capture_reject\":%u", (unsigned)g_captureReject);
-  JSON_APPEND(",\"capture_ok\":%u", (unsigned)g_captureOk);
-  JSON_APPEND(",\"capture_fail\":%u", (unsigned)g_captureFail);
+  if (p >= end - 2) {
+    p = end - 2;
+  }
   *p++ = '}';
   *p++ = 0;
   httpd_resp_set_type(req, "application/json");
@@ -777,9 +832,44 @@ static esp_err_t win_handler(httpd_req_t *req) {
   return httpd_resp_send(req, NULL, 0);
 }
 
+static esp_err_t cam_retry_handler(httpd_req_t *req) {
+  int xclk = 20;
+  int pwdn_ms = 300;
+  int pre_ms = 150;
+  int drv_pwdn = 1;
+  int hs = 0;
+
+  size_t buf_len = httpd_req_get_url_query_len(req) + 1;
+  if (buf_len > 1) {
+    char *buf = (char *)malloc(buf_len);
+    if (buf != NULL) {
+      if (httpd_req_get_url_query_str(req, buf, buf_len) == ESP_OK) {
+        xclk = parse_get_var(buf, "xclk", xclk);
+        pwdn_ms = parse_get_var(buf, "pwdn_ms", pwdn_ms);
+        pre_ms = parse_get_var(buf, "pre_ms", pre_ms);
+        drv_pwdn = parse_get_var(buf, "drv_pwdn", drv_pwdn);
+        hs = parse_get_var(buf, "hs", hs);
+      }
+      free(buf);
+    }
+  }
+
+  retryCameraInitRuntime(xclk, pwdn_ms, pre_ms, drv_pwdn != 0, hs != 0);
+  return status_handler(req);
+}
+
+static esp_err_t cam_reboot_handler(httpd_req_t *req) {
+  scheduleCameraRebootRuntime();
+  char resp[96];
+  snprintf(resp, sizeof(resp), "{\"rebooting\":1,\"soft_reset_count\":%u}",
+           (unsigned)cameraSoftResetCount);
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+  return httpd_resp_send(req, resp, strlen(resp));
+}
+
 static esp_err_t index_handler(httpd_req_t *req) {
   httpd_resp_set_type(req, "text/html");
-  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
   sensor_t *s = esp_camera_sensor_get();
   /*
    * 摄像头不可用时（sensor 为 NULL）不要回 500：/pic 抓拍照片与姿态推流
@@ -796,6 +886,7 @@ static esp_err_t index_handler(httpd_req_t *req) {
         "</body></html>";
     return httpd_resp_send(req, kNoCam, strlen(kNoCam));
   }
+  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
   {
     if (s->id.PID == OV3660_PID) {
       return httpd_resp_send(req, (const char *)index_ov3660_html_gz, index_ov3660_html_gz_len);
@@ -967,6 +1058,32 @@ void startCameraServer() {
 #endif
   };
 
+  httpd_uri_t cam_retry_uri = {
+    .uri = "/cam_retry",
+    .method = HTTP_GET,
+    .handler = cam_retry_handler,
+    .user_ctx = NULL
+#ifdef CONFIG_HTTPD_WS_SUPPORT
+    ,
+    .is_websocket = true,
+    .handle_ws_control_frames = false,
+    .supported_subprotocol = NULL
+#endif
+  };
+
+  httpd_uri_t cam_reboot_uri = {
+    .uri = "/cam_reboot",
+    .method = HTTP_GET,
+    .handler = cam_reboot_handler,
+    .user_ctx = NULL
+#ifdef CONFIG_HTTPD_WS_SUPPORT
+    ,
+    .is_websocket = true,
+    .handle_ws_control_frames = false,
+    .supported_subprotocol = NULL
+#endif
+  };
+
   ra_filter_init(&ra_filter, 20);
 
   /*
@@ -996,6 +1113,8 @@ void startCameraServer() {
     httpd_register_uri_handler(camera_httpd, &greg_uri);
     httpd_register_uri_handler(camera_httpd, &pll_uri);
     httpd_register_uri_handler(camera_httpd, &win_uri);
+    httpd_register_uri_handler(camera_httpd, &cam_retry_uri);
+    httpd_register_uri_handler(camera_httpd, &cam_reboot_uri);
     log_i("web server started on port %u", config.server_port);
   } else {
     log_e("httpd_start(camera) failed: 0x%x", srv_err);

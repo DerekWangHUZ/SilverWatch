@@ -286,6 +286,7 @@ function handleMockRequest(path: string, options: RequestInit): Response {
       device_id: p.device_id ?? '', elder_id: p.elder_id, online: p.device_online,
       wearable_link: p.wearable_link, current_edge_state: p.current_edge_state,
       oled_ok: true, sd_ok: true, csi_mode: 'stub', fw_version: 'mock',
+      frames_ok: p.device_online ? 50 : 0, frames_bad: 0,
     }))
     if (!id) return response({ items: devices })
     const device = devices.find(d => d.device_id === id)

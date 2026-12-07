@@ -35,6 +35,7 @@ static const char *TAG = "CLOUD";
 #define SW_NVS_KEY_BOOT    "boot_id"
 #define EVT_JSON_MAX       1024
 #define HELLO_MAX          256
+#define STATUS_JSON_MAX    512
 
 /* --- 模块状态（cloud_task / api 任务之外只通过接口访问） --- */
 
@@ -48,11 +49,26 @@ typedef struct {
     int16_t  acc[3];
     uint32_t csi_var;
     uint32_t now_ms;            /* 事件发生时刻（esp_timer 单调毫秒） */
+    uint32_t outage_ms;         /* 断链持续毫秒数 */
     uint32_t impact_time_ms;    /* 判定器记忆：冲击时刻 */
     uint32_t confirm_time_ms;   /* 判定器记忆：确认时刻 */
+    bool     alarm_locked;      /* 断链/恢复时的告警锁存状态 */
     uint32_t last_mag2;         /* 判定器记忆：冲击/末帧合加速度平方 LSB^2 */
     uint16_t impact_mag_x100;   /* 撞击幅值 0.01g（suspected/confirmed 用） */
 } cloud_evt_item_t;
+
+typedef struct {
+    uint32_t uptime_ms;
+    uint8_t  state;
+    bool     wearable_link;
+    uint32_t frames_ok;
+    uint32_t frames_bad;
+    uint32_t sd_drop;
+    bool     oled_ok;
+    bool     sd_ok;
+    char     sd_file[32];
+    char     csi_mode[8];
+} cloud_status_copy_t;
 
 static cloud_evt_item_t s_evt_ring[CLOUD_EVT_RING_CAPACITY];
 static int              s_evt_head = 0;     /* 下一条待发送 */
@@ -64,6 +80,15 @@ static int               s_tel_count = 0;
 static SemaphoreHandle_t s_tel_mtx = NULL;
 static uint16_t          s_tel_batch_seq = 0;
 static uint32_t          s_tel_dropped = 0;
+static cloud_status_snapshot_t s_status_snapshot = {
+    .state = 0,
+    .wearable_link = true,
+    .oled_ok = false,
+    .sd_ok = false,
+    .sd_file = "-",
+    .csi_mode = "stub",
+};
+static SemaphoreHandle_t s_status_mtx = NULL;
 
 /* L1 链路状态（HELLO / ACK 维护） */
 static struct sockaddr_in s_bridge_addr;
@@ -74,9 +99,11 @@ static uint32_t s_ack_seq = 0;              /* 桥累计确认到的事件序号
 static int     s_cloud_sock = -1;
 static uint16_t s_evt_seq = 0;              /* 本 boot 事件序号 1.. */
 static uint32_t s_confirm_start_ms = 0;     /* 告警开始时刻（alarm.cleared 用） */
+static char     s_last_confirmed_event_id[64] = "";
 static uint32_t s_evt_last_send_ms = 0;
 static bool     s_impact_tracking = false;  /* PENDING 窗口峰值跟踪开关 */
 static uint32_t s_impact_peak_mag2 = 0;     /* 冲击至确认/取消的峰值幅值 LSB^2 */
+static uint32_t s_link_lost_ms = 0;         /* 最近一次穿戴端断链起始时刻 */
 
 /* ==========================================================================
  * 工具
@@ -119,6 +146,35 @@ static const char *evt_type_name(cloud_evt_type_t type)
     }
 }
 
+static const char *cloud_state_name(uint8_t state)
+{
+    switch ((fall_state_t)state) {
+        case FALL_STATE_IDLE:      return "idle";
+        case FALL_STATE_WALK:      return "walk";
+        case FALL_STATE_PENDING:   return "fall_pending";
+        case FALL_STATE_CONFIRMED: return "fall_confirmed";
+        default:                   return "idle";
+    }
+}
+
+static void status_copy_locked(cloud_status_copy_t *out)
+{
+    xSemaphoreTake(s_status_mtx, portMAX_DELAY);
+    out->uptime_ms = s_status_snapshot.uptime_ms;
+    out->state = s_status_snapshot.state;
+    out->wearable_link = s_status_snapshot.wearable_link;
+    out->frames_ok = s_status_snapshot.frames_ok;
+    out->frames_bad = s_status_snapshot.frames_bad;
+    out->sd_drop = s_status_snapshot.sd_drop;
+    out->oled_ok = s_status_snapshot.oled_ok;
+    out->sd_ok = s_status_snapshot.sd_ok;
+    snprintf(out->sd_file, sizeof(out->sd_file), "%s",
+             s_status_snapshot.sd_file ? s_status_snapshot.sd_file : "-");
+    snprintf(out->csi_mode, sizeof(out->csi_mode), "%s",
+             s_status_snapshot.csi_mode ? s_status_snapshot.csi_mode : "stub");
+    xSemaphoreGive(s_status_mtx);
+}
+
 static void nvs_boot_id_load(void)
 {
     nvs_handle_t h;
@@ -156,6 +212,30 @@ static bool send_json(const char *json, size_t len)
     return sent == (int)len;
 }
 
+static bool build_status_json(char *buf, size_t cap, size_t *out_len)
+{
+    cloud_status_copy_t status;
+    status_copy_locked(&status);
+
+    int n = snprintf(buf, cap,
+        "{\"v\":1,\"t\":\"status\",\"device_id\":\"%s\",\"boot_id\":%u,"
+        "\"device_ts_ms\":%u,\"body\":{\"uptime_ms\":%u,\"state\":\"%s\","
+        "\"wearable_link\":%s,\"frames_ok\":%u,\"frames_bad\":%u,"
+        "\"oled_ok\":%s,\"sd_ok\":%s,\"sd_drop\":%u,\"csi_mode\":\"%s\"}}",
+        s_device_id, (unsigned)s_boot_id, (unsigned)now_ms(),
+        (unsigned)status.uptime_ms,
+        cloud_state_name(status.state),
+        status.wearable_link ? "true" : "false",
+        (unsigned)status.frames_ok, (unsigned)status.frames_bad,
+        status.oled_ok ? "true" : "false", status.sd_ok ? "true" : "false",
+        (unsigned)status.sd_drop, status.csi_mode);
+    if (n < 0 || (size_t)n >= cap) {
+        return false;
+    }
+    *out_len = (size_t)n;
+    return true;
+}
+
 /* ==========================================================================
  * EVT JSON 组包（payload 与 device-bridge events.py 语义对齐）
  * ========================================================================== */
@@ -179,6 +259,8 @@ static bool build_evt_json(const cloud_evt_item_t *e, char *buf, size_t cap,
         return false;
     }
     size_t used = (size_t)n;
+    cloud_status_copy_t status;
+    status_copy_locked(&status);
 
     switch (e->type) {
     case CLOUD_EVT_DEVICE_BOOT:
@@ -186,7 +268,10 @@ static bool build_evt_json(const cloud_evt_item_t *e, char *buf, size_t cap,
             "\"fw_version\":\"sw-bs-1.0.0\",\"wifi_role\":\"softap\","
             "\"channel\":6,\"thresholds\":{\"impact_g\":3.0,\"still_ms\":1500,"
             "\"pending_max_ms\":4000,\"getup_dps\":100.0,\"getup_hold_ms\":400},"
-            "\"peripherals\":{\"oled_ok\":true,\"sd_ok\":true,\"sd_file\":\"-\"}}}");
+            "\"peripherals\":{\"oled_ok\":%s,\"sd_ok\":%s,\"sd_file\":\"%s\"}}}",
+            status.oled_ok ? "true" : "false",
+            status.sd_ok ? "true" : "false",
+            status.sd_file);
         break;
     case CLOUD_EVT_FALL_SUSPECTED: {
         n = snprintf(buf + used, cap - used,
@@ -237,20 +322,20 @@ static bool build_evt_json(const cloud_evt_item_t *e, char *buf, size_t cap,
     case CLOUD_EVT_ALARM_CLEARED:
         n = snprintf(buf + used, cap - used,
             "\"to_state\":\"idle\",\"alarm_duration_ms\":%u,"
-            "\"clear_reason\":\"auto_getup\",\"related_confirmed_event_id\":null}}",
+            "\"clear_reason\":\"auto_getup\",\"related_confirmed_event_id\":\"%s\"}}",
             (unsigned)(e->now_ms > s_confirm_start_ms
-                           ? e->now_ms - s_confirm_start_ms : 0u));
+                           ? e->now_ms - s_confirm_start_ms : 0u),
+            s_last_confirmed_event_id);
         break;
     case CLOUD_EVT_LINK_LOST:
+    case CLOUD_EVT_LINK_RESTORED: {
         n = snprintf(buf + used, cap - used,
-            "\"last_seq\":%u,\"outage_ms\":3000,\"alarm_locked\":false}}",
-            (unsigned)e->seq);
+            "\"last_seq\":%u,\"outage_ms\":%u,\"alarm_locked\":%s}}",
+            (unsigned)e->seq,
+            (unsigned)e->outage_ms,
+            e->alarm_locked ? "true" : "false");
         break;
-    case CLOUD_EVT_LINK_RESTORED:
-        n = snprintf(buf + used, cap - used,
-            "\"last_seq\":%u,\"outage_ms\":0,\"alarm_locked\":false}}",
-            (unsigned)e->seq);
-        break;
+    }
     default:
         n = snprintf(buf + used, cap - used, "}}");
         break;
@@ -461,6 +546,7 @@ static void cloud_task(void *arg)
 
     uint8_t rxbuf[HELLO_MAX];
     uint32_t last_tel_attempt_ms = 0;
+    uint32_t last_status_attempt_ms = 0;
 
     while (1) {
         uint32_t now = now_ms();
@@ -510,6 +596,20 @@ static void cloud_task(void *arg)
                 xSemaphoreGive(s_tel_mtx);
             }
         }
+
+        /* STATUS：桥 HELLO 有效期内每 1s 发送一次 L1 心跳 */
+        if (s_have_bridge &&
+            (last_status_attempt_ms == 0 ||
+             now - last_status_attempt_ms >= 1000)) {
+            last_status_attempt_ms = now;
+            char json[STATUS_JSON_MAX];
+            size_t len = 0;
+            if (build_status_json(json, sizeof(json), &len)) {
+                send_json(json, len);
+            } else {
+                ESP_LOGW(TAG, "status json overflow, dropped");
+            }
+        }
     }
 }
 
@@ -527,15 +627,14 @@ esp_err_t cloud_uplink_start(void)
 
     s_evt_mtx = xSemaphoreCreateMutex();
     s_tel_mtx = xSemaphoreCreateMutex();
-    if (s_evt_mtx == NULL || s_tel_mtx == NULL) {
-        if (s_evt_mtx != NULL) {
-            vSemaphoreDelete(s_evt_mtx);
-            s_evt_mtx = NULL;
-        }
-        if (s_tel_mtx != NULL) {
-            vSemaphoreDelete(s_tel_mtx);
-            s_tel_mtx = NULL;
-        }
+    s_status_mtx = xSemaphoreCreateMutex();
+    if (s_evt_mtx == NULL || s_tel_mtx == NULL || s_status_mtx == NULL) {
+        if (s_evt_mtx != NULL) vSemaphoreDelete(s_evt_mtx);
+        if (s_tel_mtx != NULL) vSemaphoreDelete(s_tel_mtx);
+        if (s_status_mtx != NULL) vSemaphoreDelete(s_status_mtx);
+        s_evt_mtx = NULL;
+        s_tel_mtx = NULL;
+        s_status_mtx = NULL;
         return ESP_ERR_NO_MEM;
     }
 
@@ -556,7 +655,7 @@ esp_err_t cloud_uplink_start(void)
 }
 
 void cloud_uplink_push_event(cloud_evt_type_t type, const fall_detector_t *det,
-                             uint32_t event_ms, uint16_t seq)
+                             uint32_t event_ms, uint16_t seq, bool alarm_locked)
 {
     cloud_evt_item_t e;
     if (s_evt_mtx == NULL) {
@@ -569,6 +668,7 @@ void cloud_uplink_push_event(cloud_evt_type_t type, const fall_detector_t *det,
     e.now_ms          = event_ms;
     e.impact_time_ms  = det ? det->impact_time_ms : 0;
     e.confirm_time_ms = det ? det->confirm_time_ms : 0;
+    e.alarm_locked    = alarm_locked;
     e.last_mag2       = det ? det->last_mag2 : 0;
     e.impact_mag_x100 = mag_x100_from_mag2(det ? det->last_mag2 : 0);
     e.csi_var         = 0;
@@ -585,6 +685,17 @@ void cloud_uplink_push_event(cloud_evt_type_t type, const fall_detector_t *det,
     }
     if (type == CLOUD_EVT_FALL_CONFIRMED) {
         s_confirm_start_ms = event_ms;
+        snprintf(s_last_confirmed_event_id, sizeof(s_last_confirmed_event_id),
+                 "%s:%u:%u", s_device_id, (unsigned)s_boot_id, (unsigned)e.evt_seq);
+    }
+    if (type == CLOUD_EVT_LINK_LOST) {
+        s_link_lost_ms = event_ms;
+        e.outage_ms = 3000u;
+    } else if (type == CLOUD_EVT_LINK_RESTORED) {
+        e.outage_ms = (s_link_lost_ms != 0 && event_ms > s_link_lost_ms)
+                          ? event_ms - s_link_lost_ms
+                          : 3000u;
+        s_link_lost_ms = 0;
     }
 
     xSemaphoreTake(s_evt_mtx, portMAX_DELAY);
@@ -601,6 +712,16 @@ void cloud_uplink_push_event(cloud_evt_type_t type, const fall_detector_t *det,
         ESP_LOGW(TAG, "evt ring full, oldest overwritten");
     }
     xSemaphoreGive(s_evt_mtx);
+}
+
+void cloud_uplink_set_status(const cloud_status_snapshot_t *status)
+{
+    if (status == NULL || s_status_mtx == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_status_mtx, portMAX_DELAY);
+    s_status_snapshot = *status;
+    xSemaphoreGive(s_status_mtx);
 }
 
 void cloud_uplink_push_tel(const cloud_tel_frame_t *frame)

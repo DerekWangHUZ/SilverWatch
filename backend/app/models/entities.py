@@ -64,6 +64,8 @@ class Device(Base):
     fw_version: Mapped[str] = mapped_column(String(64), default="")
     current_edge_state: Mapped[str] = mapped_column(String(16), default="idle")
     wearable_link: Mapped[bool] = mapped_column(Boolean, default=True)
+    frames_ok: Mapped[int] = mapped_column(Integer, default=0)
+    frames_bad: Mapped[int] = mapped_column(Integer, default=0)
     oled_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     sd_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     csi_mode: Mapped[str] = mapped_column(String(16), default="stub")
@@ -102,6 +104,7 @@ class Incident(Base):
     __tablename__ = "incidents"
     __table_args__ = (
         Index("ix_incidents_elder_created", "elder_id", "created_at"),
+        UniqueConstraint("event_id", name="uq_incidents_event_id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

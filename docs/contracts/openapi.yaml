@@ -1148,6 +1148,14 @@ components:
           type: string
           title: Current Edge State
           default: idle
+        frames_ok:
+          type: integer
+          title: Frames Ok
+          default: 0
+        frames_bad:
+          type: integer
+          title: Frames Bad
+          default: 0
       type: object
       required:
         - device_id

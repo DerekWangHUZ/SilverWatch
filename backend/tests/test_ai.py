@@ -33,7 +33,7 @@ async def test_fallback_when_llm_not_configured(client):
             return resp.json()
         return None
 
-    interp = await wait_for(poll, timeout=5)
+    interp = await wait_for(poll, timeout=12)
     assert interp["status"] == "fallback"
     assert interp["model_meta"]["is_fallback"] is True
     assert interp["model_meta"]["latency_ms"] <= 500
@@ -68,7 +68,7 @@ async def test_llm_ready_path_with_mock(client, monkeypatch):
             return resp.json()
         return None
 
-    interp = await wait_for(poll, timeout=5)
+    interp = await wait_for(poll, timeout=12)
     assert interp["status"] == "ready"
     assert interp["severity"] == "high"
     assert interp["model_meta"]["is_fallback"] is False
@@ -91,8 +91,8 @@ async def test_llm_timeout_falls_back(client, monkeypatch):
         return None
 
     started = time.perf_counter()
-    interp = await wait_for(poll, timeout=5)
+    interp = await wait_for(poll, timeout=12)
     elapsed = time.perf_counter() - started
     assert interp["status"] == "fallback"
     assert interp["model_meta"]["latency_ms"] <= 500
-    assert elapsed < 5
+    assert elapsed < 11

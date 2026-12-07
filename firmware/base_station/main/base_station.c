@@ -88,6 +88,9 @@ static const uint8_t SNAP_CMD[4] = { 0x55, 0xAA, 0x01, 0xFF };
 static uint32_t g_frames_ok   = 0;
 static uint32_t g_frames_bad  = 0;
 static uint32_t g_packets     = 0;
+static uint16_t g_last_frame_seq = 0;
+static uint32_t g_last_valid_frame_ms = 0;
+static bool     g_wearable_link = true;
 
 /* CSI 首帧延迟初始化：set_csi_config 须在 SoftAP 完全就绪且 STA 推流
  * 后调用（esp_wifi_start 返回后立即调用会被驱动以 ESP_FAIL 拒绝）。
@@ -175,6 +178,82 @@ void base_station_get_status(oled_status_t *out)
 }
 #endif /* ENABLE_OLED */
 
+static void cloud_status_publish(const fall_detector_t *det, uint32_t now_ms)
+{
+    cloud_status_snapshot_t status = { 0 };
+    status.uptime_ms      = now_ms;
+    status.state         = (uint8_t)det->state;
+    status.wearable_link = g_wearable_link;
+    status.frames_ok     = g_frames_ok;
+    status.frames_bad    = g_frames_bad;
+    status.sd_drop      =
+#if ENABLE_SD_LOG
+        sd_log_dropped();
+#else
+        0u;
+#endif
+    status.oled_ok       =
+#if ENABLE_OLED
+        oled_ready();
+#else
+        false;
+#endif
+    status.sd_ok         =
+#if ENABLE_SD_LOG
+        sd_log_ready();
+#else
+        false;
+#endif
+    status.sd_file       =
+#if ENABLE_SD_LOG
+        sd_log_filename();
+#else
+        "-";
+#endif
+    status.csi_mode      = csi_ready() ? "real" : "stub";
+    cloud_uplink_set_status(&status);
+}
+
+static void cloud_status_publish_boot(void)
+{
+    fall_detector_t det;
+    fall_detector_init(&det);
+    cloud_status_publish(&det, 0u);
+}
+
+static void handle_wearable_link(const fall_detector_t *det, uint32_t now_ms)
+{
+    if (!g_wearable_link) {
+        cloud_uplink_push_event(CLOUD_EVT_LINK_LOST, det, now_ms,
+                                g_last_frame_seq,
+                                fall_detector_alarm_active(det));
+        return;
+    }
+
+    g_wearable_link = true;
+    cloud_uplink_push_event(CLOUD_EVT_LINK_RESTORED, det, now_ms,
+                            g_last_frame_seq,
+                            fall_detector_alarm_active(det));
+}
+
+static void set_wearable_link_lost(const fall_detector_t *det, uint32_t now_ms)
+{
+    if (!g_wearable_link) {
+        return;
+    }
+    g_wearable_link = false;
+    handle_wearable_link(det, now_ms);
+}
+
+static void set_wearable_link_restored(const fall_detector_t *det, uint32_t now_ms)
+{
+    if (g_wearable_link) {
+        return;
+    }
+    g_last_valid_frame_ms = now_ms;
+    g_wearable_link = true;
+    handle_wearable_link(det, now_ms);
+}
 /* ==========================================================================
  * SoftAP 初始化
  * ========================================================================== */
@@ -359,7 +438,9 @@ static void handle_state_change(int sock,
         evt = (cloud_evt_type_t)-1;
     }
     if ((int)evt >= 0) {
-        cloud_uplink_push_event(evt, det, now_ms, seq);
+        cloud_uplink_push_event(evt, det, now_ms, seq,
+                                fall_detector_alarm_active(det));
+        cloud_status_publish(det, now_ms);
     }
     *last_state = st;
 }
@@ -413,6 +494,7 @@ static void udp_pose_task(void *arg)
     uint32_t     last_stats_ms = 0;
     uint16_t     last_mag_x100 = 0;      /* 最近一次合加速度幅值（0.01g） */
     uint16_t     peak_mag_x100 = 0;      /* 本统计窗口内峰值幅值（冲击观测用） */
+    uint32_t     last_status_ms = 0;
 #if ENABLE_OLED
     /* 仅 OLED 状态快照需要记住最近序号；模块关闭时不声明，避免未使用告警 */
     uint16_t     last_seq      = 0;
@@ -452,6 +534,11 @@ static void udp_pose_task(void *arg)
 #if ENABLE_OLED
             status_publish(&det, last_seq);
 #endif
+            if (g_wearable_link &&
+                g_last_valid_frame_ms != 0 &&
+                now_ms - g_last_valid_frame_ms > 3000u) {
+                set_wearable_link_lost(&det, now_ms);
+            }
             /*
              * 空闲时也要走统计打印：若在此直接 continue，
              * 「穿戴端断线」时 STATS 一行都不输出，无法从日志判断
@@ -476,6 +563,8 @@ static void udp_pose_task(void *arg)
             }
 
             g_frames_ok++;
+            g_last_frame_seq = frame.seq;
+            g_last_valid_frame_ms = now_ms;
 #if ENABLE_OLED
             g_last_frame_ms = now_ms;    /* 数据流存活判据（UI P1/P2 LINK） */
 #endif
@@ -516,6 +605,9 @@ static void udp_pose_task(void *arg)
 #if ENABLE_OLED
             last_seq = frame.seq;
 #endif
+            if (!g_wearable_link) {
+                set_wearable_link_restored(&det, now_ms);
+            }
 
             /*
              * SD 记录：非阻塞入队，绝不在此写卡。
@@ -560,6 +652,11 @@ static void udp_pose_task(void *arg)
         }
 
 stats_tick:
+        if (last_status_ms == 0 || now_ms - last_status_ms >= 1000u) {
+            last_status_ms = now_ms;
+            cloud_status_publish(&det, now_ms);
+        }
+
         /* 周期统计（原始日志，供验收查） */
         if (last_stats_ms == 0) {
             last_stats_ms = now_ms;
@@ -650,6 +747,8 @@ void app_main(void)
 
     /* 可视化设置：NVS 恢复（OLED 对比度/边缘补偿在 UI 任务等面板就绪后应用） */
     (void)settings_init();
+
+    cloud_status_publish_boot();
 
     /* Wi-Fi SoftAP */
     wifi_init_softap();

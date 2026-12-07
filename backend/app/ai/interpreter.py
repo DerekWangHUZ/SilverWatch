@@ -8,6 +8,7 @@
 import json
 import logging
 import time
+import asyncio
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -33,6 +34,7 @@ from app.services import ws_broker
 logger = logging.getLogger(__name__)
 
 PROMPT_VERSION = "v1"
+_MAX_CLIP_WAIT_S = 10.0
 _PROMPT_PATH = Path(__file__).parent / "prompts" / PROMPT_VERSION / "interpret_system.md"
 
 
@@ -90,9 +92,16 @@ async def interpret_incident(incident_id: str) -> None:
         confirmed = (await session.execute(
             select(EdgeEvent).where(EdgeEvent.event_id == incident.event_id)
         )).scalar_one()
-        clip = (await session.execute(
-            select(Clip).where(Clip.event_id == incident.event_id)
-        )).scalar_one_or_none()
+        wait_started = time.perf_counter()
+        clip = None
+        while time.perf_counter() - wait_started < _MAX_CLIP_WAIT_S:
+            async with session_scope() as wait_session:
+                clip = (await wait_session.execute(
+                    select(Clip).where(Clip.event_id == incident.event_id)
+                )).scalar_one_or_none()
+            if clip is not None:
+                break
+            await asyncio.sleep(0.1)
         elder = (await session.execute(
             select(Elder).where(Elder.elder_id == incident.elder_id)
         )).scalar_one_or_none()

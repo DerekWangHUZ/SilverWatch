@@ -27,11 +27,51 @@ def main(argv=None) -> int:
     scenarios_parser = subparsers.add_parser("scenarios", help="列出本地可重放场景")
     scenarios_parser.add_argument("--dir", default="../firmware/base_station/tools/offline_test/data")
 
+    live_parser = subparsers.add_parser("live", help="接收基站实时上行并转发云端 Ingest")
+    live_parser.add_argument("--url", required=True, help="云端 base URL，例如 http://localhost:8000")
+    live_parser.add_argument("--token", required=True, help="设备 Bearer Token")
+    live_parser.add_argument("--station-ip", default="192.168.4.1")
+    live_parser.add_argument("--station-port", type=int, default=8890)
+    live_parser.add_argument("--bridge-id", default="gw-local")
+    live_parser.add_argument("--outbox-db", default="bridge_outbox.db")
+
     args = parser.parse_args(argv)
 
     if args.command == "scenarios":
         for name in ReplayEngine.list_scenarios(args.dir):
             print(name)
+        return 0
+
+    if args.command == "live":
+        from device_bridge.ingest_client import HttpSink
+        from device_bridge.live_engine import LiveBridge
+
+        sink = HttpSink(args.url, args.token)
+        bridge = LiveBridge(
+            sink,
+            station_address=(args.station_ip, args.station_port),
+            bridge_id=args.bridge_id,
+            outbox_path=args.outbox_db,
+        )
+        try:
+            while True:
+                bridge.run(stop=lambda: False, max_duration_s=1.0)
+                if bridge.device_id is not None:
+                    print(json.dumps({
+                        "device_id": bridge.device_id,
+                        "boot_id": bridge.boot_id,
+                        "outbox_pending": bridge.stats.outbox_pending,
+                    }, ensure_ascii=False), flush=True)
+        except KeyboardInterrupt:
+            print(json.dumps({
+                "device_id": bridge.device_id,
+                "boot_id": bridge.boot_id,
+                "events_acked": bridge.stats.events_acked,
+                "outbox_pending": bridge.outbox.pending_count(),
+            }, ensure_ascii=False))
+        finally:
+            bridge.close()
+            sink.close()
         return 0
 
     engine = ReplayEngine(args.csv, device_id=args.device_id, boot_id=args.boot_id)

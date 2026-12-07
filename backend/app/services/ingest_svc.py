@@ -1,7 +1,7 @@
 """Ingest 管线核心逻辑（§1.7 / §1.8 / §2.5）。
 
 - event_id 全局唯一幂等去重（At-least-once + 服务端去重 = 等效 Exactly-once）；
-- 同批内按 (boot_id, evt_seq) 升序归位，不以到达顺序翻转状态；
+- 事件先落库，再按同一 boot 的连续 evt_seq 应用，乱序到达等待缺口补齐；
 - fall.suspected 严禁建单；仅 fall.confirmed 建单并投递 AI 解读任务；
 - alarm.cleared 仅更新 edge_status，不自动关闭人工处置工单。
 """
@@ -41,6 +41,50 @@ def _topics_for(device: Device) -> list[str]:
     return topics
 
 
+async def _pending_events_for_device(session: AsyncSession, device: Device) -> list[EdgeEvent]:
+    rows = (await session.execute(
+        select(EdgeEvent)
+        .where(EdgeEvent.device_id == device.device_id)
+        .where(
+            (EdgeEvent.boot_id > device.last_boot_id)
+            | ((EdgeEvent.boot_id == device.last_boot_id)
+               & (EdgeEvent.evt_seq > device.last_evt_seq))
+        )
+        .order_by(EdgeEvent.boot_id, EdgeEvent.evt_seq, EdgeEvent.id)
+    )).scalars().all()
+    return rows
+
+
+async def _apply_pending_events(
+    session: AsyncSession,
+    device: Device,
+    pending_tasks: list[dict],
+    pending_publishes: list[tuple[list[str], str, dict]],
+) -> None:
+    events = await _pending_events_for_device(session, device)
+    events_by_boot: dict[int, list[EdgeEvent]] = {}
+    for event in events:
+        events_by_boot.setdefault(event.boot_id, []).append(event)
+
+    for boot_id, boot_events in events_by_boot.items():
+        if boot_id < device.last_boot_id:
+            continue
+        expected_seq = (
+            1 if boot_id > device.last_boot_id else max(1, device.last_evt_seq + 1)
+        )
+        for event in boot_events:
+            if event.evt_seq < expected_seq:
+                continue
+            if event.evt_seq > expected_seq:
+                break
+            await _apply_event(
+                session, device, event, pending_tasks, pending_publishes
+            )
+            device.last_boot_id = boot_id
+            device.last_evt_seq = event.evt_seq
+            expected_seq += 1
+
+
 async def ingest_events(
     session: AsyncSession,
     device: Device,
@@ -54,9 +98,12 @@ async def ingest_events(
     pending_tasks: list[dict] = []
     pending_publishes: list[tuple[list[str], str, dict]] = []
 
-    # 同批内按 (boot_id, evt_seq) 升序归位
+    # 先持久化，再按同一 boot 的连续 evt_seq 应用，避免乱序到达提前翻转状态。
+    locked_device = (await session.execute(
+        select(Device).where(Device.id == device.id).with_for_update()
+    )).scalar_one()
+    device = locked_device
     ordered = sorted(items, key=lambda e: (e.boot_id, e.body.evt_seq))
-
     for env in ordered:
         body = env.body
         if env.device_id != device.device_id:
@@ -92,14 +139,12 @@ async def ingest_events(
         )
         session.add(event)
         await session.flush()
-
-        try:
-            await _apply_event(session, device, env, event,
-                               pending_tasks, pending_publishes)
-        except Exception:  # noqa: BLE001
-            logger.exception("事件副作用执行失败: %s", body.event_id)
-
         accepted.append(body.event_id)
+
+    try:
+        await _apply_pending_events(session, device, pending_tasks, pending_publishes)
+    except Exception:  # noqa: BLE001
+        logger.exception("事件副作用执行失败: device_id=%s", device.device_id)
 
     await session.commit()
 
@@ -119,21 +164,16 @@ async def ingest_events(
 
 
 async def _apply_event(
-    session: AsyncSession, device: Device, env: EventEnvelope, event: EdgeEvent,
+    session: AsyncSession, device: Device, event: EdgeEvent,
     pending_tasks: list[dict],
     pending_publishes: list[tuple[list[str], str, dict]],
 ) -> None:
-    body = env.body
+    body = event
     payload = body.payload
     topics = _topics_for(device)
 
     def defer(topics_: list[str], msg_type: str, data: dict) -> None:
         pending_publishes.append((topics_, msg_type, data))
-
-    # 更新设备事件水位
-    if env.boot_id >= device.last_boot_id:
-        device.last_boot_id = env.boot_id
-        device.last_evt_seq = max(device.last_evt_seq, body.evt_seq)
 
     if body.type == "fall.suspected":
         device.current_edge_state = "fall_pending"
@@ -141,18 +181,18 @@ async def _apply_event(
             "device_id": device.device_id,
             "event_id": body.event_id,
             "status": "pending",
-            "impact_acc_g": payload.impact_acc_g,
-            "occurred_at": env.occurred_at,
+            "impact_acc_g": payload["impact_acc_g"],
+            "occurred_at": body.occurred_at,
         })
 
     elif body.type == "fall.cancelled":
-        device.current_edge_state = payload.to_state
+        device.current_edge_state = payload["to_state"]
         defer(topics, "incident.suspected", {
             "device_id": device.device_id,
             "event_id": body.event_id,
             "status": "cancelled",
-            "cancel_reason": payload.cancel_reason,
-            "occurred_at": env.occurred_at,
+            "cancel_reason": payload["cancel_reason"],
+            "occurred_at": body.occurred_at,
         })
 
     elif body.type == "fall.confirmed":
@@ -162,13 +202,13 @@ async def _apply_event(
             elder_id=device.elder_id or "",
             device_id=device.device_id,
             event_id=body.event_id,
-            source=env.source,
+            source=body.source,
             care_status="open",
             edge_status="alarming",
-            peak_acc_g=payload.peak_acc_g,
-            confirm_latency_ms=payload.confirm_latency_ms,
-            impact_at=env.occurred_at,
-            confirmed_at=env.occurred_at,
+            peak_acc_g=payload["peak_acc_g"],
+            confirm_latency_ms=payload["confirm_latency_ms"],
+            impact_at=body.occurred_at,
+            confirmed_at=body.occurred_at,
         )
         session.add(incident)
         await session.flush()
@@ -184,25 +224,37 @@ async def _apply_event(
             "event_id": body.event_id,
             "device_id": device.device_id,
             "elder_id": incident.elder_id,
-            "peak_acc_g": payload.peak_acc_g,
-            "confirm_latency_ms": payload.confirm_latency_ms,
+            "peak_acc_g": payload["peak_acc_g"],
+            "confirm_latency_ms": payload["confirm_latency_ms"],
             "care_status": "open",
             "edge_status": "alarming",
-            "occurred_at": env.occurred_at,
+            "occurred_at": body.occurred_at,
         })
 
+        orphan_clips = (await session.execute(
+            select(Clip).where(
+                Clip.event_id == body.event_id,
+                Clip.incident_id.is_(None),
+            )
+        )).scalars().all()
+        for clip in orphan_clips:
+            clip.incident_id = incident.incident_id
+        incident.has_clip = bool(orphan_clips)
+
     elif body.type == "alarm.cleared":
-        device.current_edge_state = payload.to_state
-        incident = await _find_incident_for_clear(session, device, payload.related_confirmed_event_id)
+        device.current_edge_state = payload["to_state"]
+        incident = await _find_incident_for_clear(
+            session, device, payload.get("related_confirmed_event_id")
+        )
         if incident is not None:
-            incident.edge_status = edge_status_from_clear_reason(payload.clear_reason)
+            incident.edge_status = edge_status_from_clear_reason(payload["clear_reason"])
             await session.flush()
             defer(topics, "incident.updated", {
                 "incident_id": incident.incident_id,
                 "care_status": incident.care_status,
                 "edge_status": incident.edge_status,
                 "has_clip": incident.has_clip,
-                "clear_reason": payload.clear_reason,
+                "clear_reason": payload["clear_reason"],
             })
 
     elif body.type in ("wearable.link_lost", "wearable.link_restored"):
@@ -215,9 +267,7 @@ async def _apply_event(
         })
 
     elif body.type == "device.boot":
-        device.fw_version = payload.fw_version
-        device.last_boot_id = env.boot_id
-        device.last_evt_seq = 0
+        device.fw_version = payload["fw_version"]
 
 
 async def _find_incident_for_clear(
@@ -315,7 +365,8 @@ async def ingest_heartbeat(session: AsyncSession, device: Device, env: StatusEnv
     device.oled_ok = body.oled_ok
     device.sd_ok = body.sd_ok
     device.csi_mode = body.csi_mode
-    device.last_boot_id = env.boot_id
+    device.frames_ok = body.frames_ok
+    device.frames_bad = body.frames_bad
     device.last_heartbeat_at = env.occurred_at
     await session.commit()
 

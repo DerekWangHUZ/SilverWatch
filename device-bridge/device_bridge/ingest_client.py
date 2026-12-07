@@ -13,6 +13,13 @@ class Sink(Protocol):
     def send(self, endpoint: str, payload: dict) -> dict: ...
 
 
+class CloudRejectedError(RuntimeError):
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(f"cloud rejected with HTTP {status_code}: {detail}")
+        self.status_code = status_code
+        self.detail = detail
+
+
 class HttpSink:
     def __init__(self, base_url: str, device_token: str, timeout: float = 10.0,
                  use_gzip: bool = True) -> None:
@@ -31,7 +38,13 @@ class HttpSink:
             body = gzip.compress(body)
             headers["Content-Encoding"] = "gzip"
         response = self._client.post(endpoint, content=body, headers=headers)
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            if 400 <= status_code < 500:
+                raise CloudRejectedError(status_code, exc.response.text) from exc
+            raise
         if response.status_code == 204 or not response.content:
             return {}
         return response.json()
