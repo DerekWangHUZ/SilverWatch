@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, ArrowRight, BellRing, ClipboardList, MonitorPlay, Radio, RotateCw, Users, WifiOff } from 'lucide-vue-next'
+import { Activity, ArrowRight, BellRing, ClipboardList, Radio, RotateCw, Users, WifiOff } from 'lucide-vue-next'
 import { computed, reactive } from 'vue'
 import { api } from '../api/client'
 import type { IncidentFilters } from '../api/model'
@@ -45,7 +45,7 @@ const summary = computed(() => [
       <div class="hero-eyebrow"><Activity :size="17" /> 机构 / 社区照护</div>
       <h1>监护总览</h1>
       <p>集中查看老人状态、设备链路与跌倒告警，跟进每一条处置记录。</p>
-      <RouterLink class="btn hero-btn" to="/demo"><MonitorPlay :size="17" /> 打开演示大屏</RouterLink>
+      <RouterLink class="btn hero-btn" to="/devices"><Radio :size="17" /> 查看真机设备</RouterLink>
     </div>
     <div class="hero-radar" aria-hidden="true"><i></i><i></i><i></i><div class="radar-icon"><Activity :size="67" :stroke-width="1.5" /></div><b></b><b></b><b></b></div>
   </section>

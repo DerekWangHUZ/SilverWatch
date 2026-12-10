@@ -186,7 +186,7 @@ uint16_t fall_acc_mag_centi_g(const int16_t acc[3])
      * 0.01g 单位 = |a|/2048*100 = |a|*100/2048
      * mag_lsb 最大 ~56755（3 轴各 32768），*100 = 5.68e6，uint32 安全。 */
     uint32_t mag_lsb = fall_isqrt_u32(fall_acc_magnitude2(acc));
-    uint32_t centi   = (mag_lsb * 100u) / 2048u;
+    uint32_t centi   = (mag_lsb * 100u) / (uint32_t)ACC_LSB_PER_G;
 
     if (centi > 9999u) {
         centi = 9999u;

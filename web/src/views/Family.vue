@@ -7,6 +7,7 @@ import type { Notification } from '../api/model'
 import ElderCards from '../components/ElderCards.vue'
 import LoadState from '../components/LoadState.vue'
 import Status from '../components/Status.vue'
+import WeeklyReportCard from '../components/WeeklyReportCard.vue'
 import { isIncidentPush, monitor } from '../composables/monitor'
 import { useQuery } from '../composables/query'
 import { dateTime } from '../labels'
@@ -21,7 +22,15 @@ const active = ref('')
 const error = ref('')
 const query = reactive(useQuery(async signal => {
   const [elders, notices] = await Promise.all([api.elders(signal), api.notifications(cursors.value.at(-1), unread.value, signal)])
-  return { elders: elders.items, notices: notices.items, next: notices.next_cursor }
+  const reports = full ? [] : await Promise.all(elders.items.map(async elder => {
+    try {
+      return { elder, report: await api.report(elder.elder_id, signal) }
+    } catch (cause) {
+      if (signal.aborted) throw cause
+      return { elder, report: null }
+    }
+  }))
+  return { elders: elders.items, notices: notices.items, next: notices.next_cursor, reports }
 }))
 const topics = session.user?.bound_elder_ids.slice(0, 31).map(id => `elder:${id}` as const) ?? []
 monitor('family', topics, query.refresh, push => isIncidentPush(push) || push.type === 'notification.created' || push.type === 'device.status.changed', 20000)
@@ -55,6 +64,13 @@ watch(unread, () => { cursors.value = [0]; void query.refresh() })
         <div class="section-title"><h2>我的家人</h2><span>{{ query.data.elders.length }} 位已绑定</span></div>
         <ElderCards :elders="query.data.elders" />
         <LoadState :empty="!query.data.elders.length" label="当前账号还未绑定家人" />
+        <template v-if="query.data.reports.length">
+          <div class="section-title"><h2>健康周报</h2><span>点击查看详情</span></div>
+          <div class="report-grid">
+            <WeeklyReportCard v-for="item in query.data.reports" :key="item.elder.elder_id"
+              :data="item.report" compact :to="'/elders/' + item.elder.elder_id" />
+          </div>
+        </template>
       </template>
       <section class="panel" :class="{ 'section-gap': !full }">
         <div class="panel-head"><h2>{{ full ? '所有通知' : '近期通知' }}</h2>

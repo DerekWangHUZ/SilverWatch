@@ -1,5 +1,5 @@
 """老人档案、设备状态与遥测查询（§2.3.2 / §2.3.5）。"""
-from datetime import datetime, timezone
+from datetime import datetime
 
 from fastapi import APIRouter, Query
 from sqlalchemy import select
@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.api.deps import CurrentUser, DbDep, ensure_elder_access
 from app.core.errors import problem_404
 from app.core.redis import get_redis
-from app.core.timeutil import parse_iso
+from app.core.timeutil import TZ_CN, parse_iso
 from app.models.entities import Device, Elder, Incident, TelemetryPoint
 from app.schemas.api import (
     DeviceDetailOut,
@@ -20,6 +20,12 @@ from app.schemas.api import (
 )
 
 router = APIRouter(tags=["elders"])
+
+
+def _local_naive(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=TZ_CN)
+    return value.astimezone(TZ_CN).replace(tzinfo=None)
 
 
 async def _device_online(device_id: str) -> bool:
@@ -73,7 +79,7 @@ async def elder_detail(elder_id: str, user: CurrentUser, db: DbDep) -> ElderCard
         raise problem_404("老人档案不存在")
     device = (await db.execute(
         select(Device).where(Device.elder_id == elder_id)
-    )).scalar_one_or_none()
+    )).scalars().first()
     incident = (await db.execute(
         select(Incident)
         .where(Incident.elder_id == elder_id, Incident.care_status.in_(["open", "acknowledged", "dispatched"]))
@@ -156,15 +162,15 @@ async def elder_telemetry(
     ensure_elder_access(user, elder_id)
     device = (await db.execute(
         select(Device).where(Device.elder_id == elder_id)
-    )).scalar_one_or_none()
+    )).scalars().first()
     if device is None:
         return TelemetryResponse(items=[])
 
     q = select(TelemetryPoint).where(TelemetryPoint.device_id == device.device_id)
     if from_ is not None:
-        q = q.where(TelemetryPoint.ts >= from_.astimezone(timezone.utc))
+        q = q.where(TelemetryPoint.ts >= _local_naive(from_))
     if to is not None:
-        q = q.where(TelemetryPoint.ts <= to.astimezone(timezone.utc))
+        q = q.where(TelemetryPoint.ts <= _local_naive(to))
     q = q.order_by(TelemetryPoint.ts.asc()).limit(limit)
     points = (await db.execute(q)).scalars().all()
     return TelemetryResponse(items=[

@@ -86,6 +86,8 @@ export const api = {
   wsTicket: (signal?: AbortSignal) => request('/api/v1/ws/ticket', 'post', { signal }),
   elders: (signal?: AbortSignal) => request('/api/v1/elders', 'get', { signal }),
   elder: (id: string, signal?: AbortSignal) => request('/api/v1/elders/{elder_id}', 'get', { path: elderPath(id), signal }),
+  report: (id: string, signal?: AbortSignal) =>
+    request('/api/v1/elders/{elder_id}/report', 'get', { path: elderPath(id), query: { period: 'last_7d' }, signal }),
   devices: (signal?: AbortSignal) => request('/api/v1/devices', 'get', { signal }),
   device: (device_id: string, signal?: AbortSignal) => request('/api/v1/devices/{device_id}', 'get', { path: { device_id }, signal }),
   telemetry: (id: string, from: string, signal?: AbortSignal, to?: string) =>

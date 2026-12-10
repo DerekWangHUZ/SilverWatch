@@ -45,6 +45,7 @@ class LiveStats:
     status_received: int = 0
     telemetry_batches: int = 0
     telemetry_points: int = 0
+    telemetry_dropped: int = 0
     clips_sent: int = 0
     outbox_pending: int = 0
     dead_letter: int = 0
@@ -84,7 +85,6 @@ class LiveBridge:
         self._frames: deque[Frame] = deque(maxlen=frame_buffer_size)
         self._pending_clips: list[dict] = []
         self._station_rssi_dbm: int = -46
-        self._next_outbox_retry = 0.0
         self._telemetry_buffer: list[Frame] = []
         self._running = False
 
@@ -122,7 +122,7 @@ class LiveBridge:
                 continue
             self._maybe_drain_outbox()
             self._flush_pending_clips()
-        self._drain_outbox()
+        self._drain_outbox(only_due=True)
         self.stats.outbox_pending = self.outbox.pending_count()
         self.stats.dead_letter = self.outbox.dead_letter_count()
         return self.stats
@@ -194,6 +194,7 @@ class LiveBridge:
         self._send_or_queue(2, boot_id, 0, "/api/v1/ingest/heartbeats", envelope)
         self.stats.status_received += 1
         self.stats.outbox_pending = self.outbox.pending_count()
+        self._drain_telemetry_buffer()
 
     def _handle_event(self, packet: dict) -> None:
         device_id = packet.get("device_id")
@@ -236,6 +237,16 @@ class LiveBridge:
             self._anchors.pop(self.boot_id, None)
         self.boot_id = batch.boot_id
         self._telemetry_buffer.extend(batch.frames)
+        self._frames.extend(batch.frames)
+        self.stats.telemetry_batches += 1
+        self.stats.telemetry_points += len(batch.frames)
+        if self.device_id is None:
+            return
+        self._drain_telemetry_buffer()
+
+    def _drain_telemetry_buffer(self) -> None:
+        if self.boot_id is None:
+            return
         while self._telemetry_buffer:
             first_ts = self._telemetry_buffer[0].ts_ms
             bucket_frames = []
@@ -244,13 +255,13 @@ class LiveBridge:
                     bucket_frames.append(frame)
                 else:
                     break
-            if len(bucket_frames) < 5:
+            # 窗口已闭合（后面还有帧）时，即使不足 5 帧也要前进；否则一次
+            # 时间抖动造成 4 帧窗口会让缓冲头永久停顿，遥测随后全部停发。
+            window_closed = len(bucket_frames) < len(self._telemetry_buffer)
+            if len(bucket_frames) < 5 and not window_closed:
                 break
             self._telemetry_buffer = self._telemetry_buffer[len(bucket_frames):]
-            self._send_telemetry_bucket(bucket_frames, batch.boot_id)
-        self._frames.extend(batch.frames)
-        self.stats.telemetry_batches += 1
-        self.stats.telemetry_points += len(batch.frames)
+            self._send_telemetry_bucket(bucket_frames, self.boot_id)
 
     def _send_telemetry_bucket(self, frames: list[Frame], boot_id: int) -> None:
         points = build_telemetry(frames, frames_per_point=len(frames))
@@ -261,11 +272,6 @@ class LiveBridge:
         body = {"dt_ms": 100, "points": [point.__dict__]}
         device_id = self.device_id
         if device_id is None:
-            self.outbox.to_dead_letter(
-                "/api/v1/ingest/telemetry",
-                {"body": body},
-                "TELEMETRY_BEFORE_DEVICE_ID",
-            )
             return
         envelope = make_envelope(
             "telemetry",
@@ -275,7 +281,10 @@ class LiveBridge:
             body,
             bridge_observed_at=self._now().isoformat(timespec="milliseconds"),
         )
-        self._send("/api/v1/ingest/telemetry", envelope)
+        try:
+            self._send("/api/v1/ingest/telemetry", envelope)
+        except Exception:
+            self.stats.telemetry_dropped += 1
 
     def _flush_pending_clips(self) -> None:
         if not self._pending_clips:
@@ -309,7 +318,7 @@ class LiveBridge:
         ready = []
         remaining = []
         for pending in self._pending_clips:
-            if now - pending["queued_at"] >= CLIP_DEADLINE_MS:
+            if now - pending["queued_at"] >= CLIP_DEADLINE_MS / 1000:
                 ready.append(pending)
             else:
                 remaining.append(pending)
@@ -397,7 +406,10 @@ class LiveBridge:
             )
             self.stats.dead_letter = self.outbox.dead_letter_count()
         except Exception:
-            self.outbox.enqueue(1, pending["boot_id"], 0, "/api/v1/ingest/clips", envelope)
+            self.outbox.enqueue(
+                1, pending["boot_id"], 0, "/api/v1/ingest/clips", envelope,
+                dedupe_key=pending["event_id"],
+            )
 
     def _send(self, endpoint: str, payload: dict) -> dict:
         return self._sink.send(endpoint, payload)
@@ -419,8 +431,22 @@ class LiveBridge:
             if endpoint.endswith("/heartbeats"):
                 self.outbox.replace_status(boot_id, endpoint, queued_payload)
             else:
-                self.outbox.enqueue(priority, boot_id, evt_seq, endpoint, queued_payload)
+                self.outbox.enqueue(
+                    priority, boot_id, evt_seq, endpoint, queued_payload,
+                    dedupe_key=self._dedupe_key(endpoint, queued_payload),
+                )
             self.stats.dead_letter = self.outbox.dead_letter_count()
+
+    @staticmethod
+    def _dedupe_key(endpoint: str, payload: dict) -> str | None:
+        if endpoint.endswith("/events"):
+            items = payload.get("items", [])
+            if len(items) == 1:
+                return items[0].get("body", {}).get("event_id")
+            return None
+        if endpoint.endswith("/clips"):
+            return payload.get("body", {}).get("event_id")
+        return None
 
     def _ack_event(self, boot_id: int, evt_seq: int) -> None:
         self._socket.sendto(ack_packet(boot_id, evt_seq), self._station_address)
@@ -463,20 +489,11 @@ class LiveBridge:
         return not unconfirmed
 
     def _maybe_drain_outbox(self) -> None:
-        now = self._clock()
-        if now < self._next_outbox_retry:
-            return
-        self._drain_outbox()
-        self._next_outbox_retry = min(
-            OUTBOX_RETRY_MAX_S,
-            max(OUTBOX_RETRY_MIN_S, self._next_outbox_retry * 2 if self._next_outbox_retry else 1.0),
-        )
-        if self.outbox.pending_count() == 0:
-            self._next_outbox_retry = 0.0
+        self._drain_outbox(only_due=True)
 
-    def _drain_outbox(self) -> None:
-        for item in self.outbox.pending():
-            self.outbox.mark_attempt(item.id)
+    def _drain_outbox(self, only_due: bool = False) -> None:
+        now = time.time()
+        for item in self.outbox.pending(now if only_due else None):
             payload = json.loads(item.payload_json)
             try:
                 result = self._send(item.endpoint, payload)
@@ -490,6 +507,11 @@ class LiveBridge:
                 self.stats.dead_letter = self.outbox.dead_letter_count()
                 continue
             except Exception:
+                delay = min(
+                    OUTBOX_RETRY_MAX_S,
+                    max(OUTBOX_RETRY_MIN_S, 2 ** min(item.attempts + 1, 5)),
+                )
+                self.outbox.mark_attempt(item.id, now + delay)
                 continue
             if not item.endpoint.endswith("/events"):
                 self.outbox.dequeue(item.id)

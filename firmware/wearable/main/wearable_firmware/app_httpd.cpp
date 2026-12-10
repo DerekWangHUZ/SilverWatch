@@ -58,6 +58,21 @@ bool retryCameraInitRuntime(int xclkMhz, int pwdnOffMs, int prewarmMs,
 void scheduleCameraRebootRuntime();
 extern bool commandPortReady;
 extern bool mpuReady;
+extern uint8_t MPU_ADDR;
+extern uint8_t mpuFoundMask;
+extern uint8_t mpuWhoAmI;
+extern uint8_t mpuInitStage;
+extern uint8_t mpuBeginOk;
+extern uint8_t mpuScanFirst;
+extern uint8_t mpuScanCount;
+extern uint8_t mpuWhoAttempts;
+extern uint8_t i2c0InitBefore;
+extern uint8_t i2c1InitBefore;
+extern uint8_t mpuBbFoundMask;
+extern int8_t mpuBbErr68;
+extern int8_t mpuBbErr69;
+extern int8_t mpuProbeErr68;
+extern int8_t mpuProbeErr69;
 extern volatile uint32_t g_udpSendFail;
 extern uint16_t packetSequence;
 
@@ -550,7 +565,7 @@ static int print_reg(char *p, char *end, sensor_t *s, uint16_t reg, uint32_t mas
   } while (0)
 
 static esp_err_t status_handler(httpd_req_t *req) {
-  static char json_response[2048];
+  static char json_response[3072];
 
   sensor_t *s = esp_camera_sensor_get();
   char *p = json_response;
@@ -560,6 +575,21 @@ static esp_err_t status_handler(httpd_req_t *req) {
   JSON_APPEND("\"build_id\":\"sw-wearable-1.0.0\",");
   JSON_APPEND("\"uptime_ms\":%lu,", (unsigned long)millis());
   JSON_APPEND("\"mpu_ready\":%u,", mpuReady ? 1u : 0u);
+  JSON_APPEND("\"mpu_addr\":%u,", (unsigned)MPU_ADDR);
+  JSON_APPEND("\"mpu_found_mask\":%u,", (unsigned)mpuFoundMask);
+  JSON_APPEND("\"mpu_who\":%u,", (unsigned)mpuWhoAmI);
+  JSON_APPEND("\"mpu_stage\":%u,", (unsigned)mpuInitStage);
+  JSON_APPEND("\"mpu_begin_ok\":%u,", (unsigned)mpuBeginOk);
+  JSON_APPEND("\"mpu_scan_first\":%u,", (unsigned)mpuScanFirst);
+  JSON_APPEND("\"mpu_scan_count\":%u,", (unsigned)mpuScanCount);
+  JSON_APPEND("\"mpu_who_attempts\":%u,", (unsigned)mpuWhoAttempts);
+  JSON_APPEND("\"i2c0_init_before\":%u,", (unsigned)i2c0InitBefore);
+  JSON_APPEND("\"i2c1_init_before\":%u,", (unsigned)i2c1InitBefore);
+  JSON_APPEND("\"mpu_bb_found_mask\":%u,", (unsigned)mpuBbFoundMask);
+  JSON_APPEND("\"mpu_bb_err_68\":%d,", (int)mpuBbErr68);
+  JSON_APPEND("\"mpu_bb_err_69\":%d,", (int)mpuBbErr69);
+  JSON_APPEND("\"mpu_probe_err_68\":%d,", (int)mpuProbeErr68);
+  JSON_APPEND("\"mpu_probe_err_69\":%d,", (int)mpuProbeErr69);
   JSON_APPEND("\"wifi_ready\":%u,", WiFi.status() == WL_CONNECTED ? 1u : 0u);
   JSON_APPEND("\"packet_sequence\":%u,", (unsigned)packetSequence);
   JSON_APPEND("\"udp_send_fail\":%u,", (unsigned)g_udpSendFail);

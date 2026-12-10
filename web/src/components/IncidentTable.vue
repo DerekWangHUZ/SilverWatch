@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight } from 'lucide-vue-next'
+import { Box, ChevronRight } from 'lucide-vue-next'
 import type { Elder, Incident } from '../api/model'
 import { aiLabels, alarmLabels, careLabels, dateTime, sourceName } from '../labels'
 import Status from './Status.vue'
@@ -24,7 +24,11 @@ defineProps<{ items: Incident[]; elders: Elder[]; compact?: boolean; family?: bo
         <td v-if="!compact"><Status :tone="item.interpretation?.is_fallback ? 'amber' : item.interpretation ? 'blue' : 'muted'">
           {{ item.interpretation?.is_fallback ? aiLabels.fallback : item.interpretation ? aiLabels[item.interpretation.status] ?? item.interpretation.status : '暂无' }}
         </Status></td>
-        <td class="table-detail"><RouterLink :to="'/incidents/' + item.incident_id" :aria-label="'查看工单 ' + item.incident_id" class="icon-button"><ChevronRight :size="17" /></RouterLink></td>
+        <td class="table-detail">
+          <RouterLink v-if="!family && item.has_clip" :to="'/incidents/' + item.incident_id + '/replay'"
+            :aria-label="'回放工单 ' + item.incident_id" title="3D 姿态回放" class="icon-button"><Box :size="17" /></RouterLink>
+          <RouterLink :to="'/incidents/' + item.incident_id" :aria-label="'查看工单 ' + item.incident_id" class="icon-button"><ChevronRight :size="17" /></RouterLink>
+        </td>
       </tr></tbody>
     </table>
   </div>

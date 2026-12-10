@@ -155,5 +155,8 @@ __pycache__/
 *.orig
 *.rej
 
+# ---------- 本地云/WiFi 凭据（不入库） ----------
+firmware/base_station/main/cloud_config.local.h
+
 # ---------- 本地 Agent 规范（仅本机约束，不入库） ----------
 AGENTS.md

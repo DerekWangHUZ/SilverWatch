@@ -16,6 +16,12 @@ def _run(csv_name, **kwargs):
     return engine, sink, result
 
 
+def test_default_boot_id_is_monotonic_epoch(monkeypatch):
+    monkeypatch.setattr("device_bridge.replay_engine.time.time", lambda: 1_765_368_000)
+    engine = ReplayEngine(str(DATA_DIR / "fall_lying.csv"), device_id="bs-replay01")
+    assert engine.boot_id == 1_765_368_000
+
+
 def test_replay_fall_lying_online():
     engine, sink, result = _run("fall_lying.csv", wall_start=__import__("datetime").datetime(2026, 12, 3, 10, 0, 0))
     assert result.event_count >= 2

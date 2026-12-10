@@ -30,7 +30,6 @@ const nav = computed(() => {
     { to: '/elders', title: '老人档案', icon: Users },
     { to: '/devices', title: '设备管理', icon: Radio },
     { to: '/incidents', title: '事件工单', icon: ClipboardList },
-    { to: '/demo', title: '实时演示', icon: MonitorPlay },
   ]
 })
 const connectionText = computed(() => ({

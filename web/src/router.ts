@@ -20,7 +20,7 @@ export function makeRouter(pinia: Pinia) {
       { path: '/incidents/:id/replay', component: () => import('./views/Replay.vue'), meta: { roles: all, title: '3D 姿态回放' } },
       { path: '/family', component: () => import('./views/Family.vue'), meta: { roles: ['family'], title: '家庭守护' } },
       { path: '/notifications', component: () => import('./views/Family.vue'), meta: { roles: ['family'], title: '告警通知', notifications: true } },
-      { path: '/demo', component: () => import('./views/Demo.vue'), meta: { roles: ['caregiver', 'demo'], title: '实时演示', dark: true } },
+      { path: '/demo', component: () => import('./views/Demo.vue'), meta: { roles: ['demo'], title: '实时演示', dark: true } },
       { path: '/notifications/:id', component: () => import('./views/Notification.vue'), meta: { roles: ['family'], title: '通知详情' } },
       { path: '/:pathMatch(.*)*', component: () => import('./views/NotFound.vue'), meta: { title: '页面不存在', roles: all } },
     ],

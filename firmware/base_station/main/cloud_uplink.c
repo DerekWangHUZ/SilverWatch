@@ -14,6 +14,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
+#include <time.h>
+#include <sys/time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -27,7 +30,14 @@
 #include "lwip/sockets.h"
 #include <sys/poll.h>
 
+#include "cloud_config.h"
 #include "cloud_uplink.h"
+
+#if SW_CLOUD_DIRECT
+#include "esp_http_client.h"
+#include "esp_crt_bundle.h"
+#include "esp_system.h"
+#endif
 
 static const char *TAG = "CLOUD";
 
@@ -55,6 +65,7 @@ typedef struct {
     bool     alarm_locked;      /* 断链/恢复时的告警锁存状态 */
     uint32_t last_mag2;         /* 判定器记忆：冲击/末帧合加速度平方 LSB^2 */
     uint16_t impact_mag_x100;   /* 撞击幅值 0.01g（suspected/confirmed 用） */
+    uint8_t  attempts;          /* 直连模式发送失败次数 */
 } cloud_evt_item_t;
 
 typedef struct {
@@ -80,6 +91,35 @@ static int               s_tel_count = 0;
 static SemaphoreHandle_t s_tel_mtx = NULL;
 static uint16_t          s_tel_batch_seq = 0;
 static uint32_t          s_tel_dropped = 0;
+
+/* 真机 clip：20s 原始帧环 + 冲击前 5s / 确认后 8s 切片。 */
+#define CLIP_RING_CAP        1000
+#define CLIP_PRE_MS          5000u
+#define CLIP_POST_MS         8000u
+#define CLIP_JSON_MAX        40960
+#define CLIP_HTTP_TIMEOUT_MS 15000
+#define CLIP_RETRY_MS        5000u
+#define CLIP_TOTAL_TIMEOUT_MS 60000u
+static cloud_tel_frame_t s_clip_ring[CLIP_RING_CAP];
+static int               s_clip_head = 0;
+static int               s_clip_count = 0;
+static volatile bool     s_clip_pending = false;
+static volatile uint16_t s_clip_evt_seq = 0;
+static volatile uint32_t s_clip_impact_ms = 0;
+static volatile uint32_t s_clip_confirm_ms = 0;
+static volatile uint32_t s_clip_trigger_ms = 0;
+static char              s_clip_event_id[64];
+#if SW_CLOUD_DIRECT
+static cloud_tel_frame_t *s_clip_frames = NULL;
+static int               s_clip_frame_count = 0;
+static int               s_clip_impact_idx = 0;
+static int               s_clip_confirm_idx = 0;
+static bool              s_clip_frozen = false;
+static char             *s_clip_json = NULL;
+static size_t            s_clip_json_len = 0;
+static int               s_clip_attempts = 0;
+static uint32_t          s_clip_last_try_ms = 0;
+#endif
 static cloud_status_snapshot_t s_status_snapshot = {
     .state = 0,
     .wearable_link = true,
@@ -91,12 +131,14 @@ static cloud_status_snapshot_t s_status_snapshot = {
 static SemaphoreHandle_t s_status_mtx = NULL;
 
 /* L1 链路状态（HELLO / ACK 维护） */
+#if !SW_CLOUD_DIRECT
 static struct sockaddr_in s_bridge_addr;
-static bool     s_have_bridge = false;
 static uint32_t s_hello_last_ms = 0;
+static int      s_cloud_sock = -1;
+#endif
+static bool     s_have_bridge = false;
 static uint32_t s_ack_seq = 0;              /* 桥累计确认到的事件序号 */
 
-static int     s_cloud_sock = -1;
 static uint16_t s_evt_seq = 0;              /* 本 boot 事件序号 1.. */
 static uint32_t s_confirm_start_ms = 0;     /* 告警开始时刻（alarm.cleared 用） */
 static char     s_last_confirmed_event_id[64] = "";
@@ -104,6 +146,32 @@ static uint32_t s_evt_last_send_ms = 0;
 static bool     s_impact_tracking = false;  /* PENDING 窗口峰值跟踪开关 */
 static uint32_t s_impact_peak_mag2 = 0;     /* 冲击至确认/取消的峰值幅值 LSB^2 */
 static uint32_t s_link_lost_ms = 0;         /* 最近一次穿戴端断链起始时刻 */
+
+static volatile bool s_net_connected = false;
+static volatile bool s_time_synced = false;
+static volatile int  s_sta_rssi_dbm = -50;
+
+#if SW_CLOUD_DIRECT
+typedef struct {
+    uint32_t ts_ms;
+    float    acc_g[3];
+    float    acc_peak_g;
+    float    gyro_peak_dps;
+    uint32_t csi_var;
+    uint8_t  state;
+} cloud_point_t;
+
+#define CLOUD_POINT_MAX       10
+#define CLOUD_TEL_GROUP       5
+#define CLOUD_HTTP_RESP_MAX   512
+
+static cloud_point_t s_points[CLOUD_POINT_MAX];
+static int           s_point_count = 0;
+static cloud_tel_frame_t s_group[CLOUD_TEL_GROUP];
+static int           s_group_count = 0;
+static uint32_t      s_telemetry_dropped = 0;
+static esp_http_client_handle_t s_http = NULL;
+#endif
 
 /* ==========================================================================
  * 工具
@@ -114,10 +182,118 @@ static uint32_t now_ms(void)
     return (uint32_t)(esp_timer_get_time() / 1000ULL);
 }
 
+static void iso_from_mono(uint32_t mono_ms, char *buf, size_t cap)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    uint32_t now = now_ms();
+    uint32_t delta = now > mono_ms ? now - mono_ms : 0;
+    time_t seconds = tv.tv_sec - (time_t)(delta / 1000u);
+    int millis = (int)(delta % 1000u);
+    struct tm tm_local;
+    localtime_r(&seconds, &tm_local);
+    snprintf(buf, cap, "%04d-%02d-%02dT%02d:%02d:%02d.%03d+08:00",
+             tm_local.tm_year + 1900, tm_local.tm_mon + 1, tm_local.tm_mday,
+             tm_local.tm_hour, tm_local.tm_min, tm_local.tm_sec, millis);
+}
+
+static void iso_now(char *buf, size_t cap)
+{
+    iso_from_mono(now_ms(), buf, cap);
+}
+
+#if SW_CLOUD_DIRECT
+static char   s_http_resp[CLOUD_HTTP_RESP_MAX];
+static size_t s_http_resp_len;
+
+static esp_err_t http_event_handler(esp_http_client_event_t *evt)
+{
+    if (evt->event_id == HTTP_EVENT_ON_DATA && evt->data != NULL &&
+        evt->data_len > 0) {
+        size_t room = sizeof(s_http_resp) - 1 - s_http_resp_len;
+        size_t n = (size_t)evt->data_len < room ? (size_t)evt->data_len : room;
+        memcpy(s_http_resp + s_http_resp_len, evt->data, n);
+        s_http_resp_len += n;
+        s_http_resp[s_http_resp_len] = '\0';
+    }
+    return ESP_OK;
+}
+
+static esp_http_client_handle_t http_client_get(void)
+{
+    if (s_http != NULL) {
+        return s_http;
+    }
+    esp_http_client_config_t cfg = {
+        .url = SW_CLOUD_BASE_URL "/healthz",
+        .method = HTTP_METHOD_GET,
+        .timeout_ms = 6000,
+        .buffer_size = 2048,
+        .buffer_size_tx = 2048,
+        .keep_alive_enable = true,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .event_handler = http_event_handler,
+    };
+    s_http = esp_http_client_init(&cfg);
+    return s_http;
+}
+
+static bool http_post_json_ex(const char *path, const char *json, size_t len,
+                              char *resp, size_t resp_cap, int timeout_ms)
+{
+    if (resp != NULL && resp_cap > 0) {
+        resp[0] = '\0';
+    }
+    esp_http_client_handle_t client = http_client_get();
+    if (client == NULL) {
+        return false;
+    }
+    char url[192];
+    snprintf(url, sizeof(url), "%s%s", SW_CLOUD_BASE_URL, path);
+    esp_http_client_set_url(client, url);
+    esp_http_client_set_method(client, HTTP_METHOD_POST);
+    esp_http_client_set_header(client, "Content-Type", "application/json");
+    esp_http_client_set_header(client, "Authorization",
+                               "Bearer " SW_DEVICE_TOKEN);
+    esp_http_client_set_post_field(client, json, (int)len);
+    if (timeout_ms > 0) {
+        esp_http_client_set_timeout_ms(client, timeout_ms);
+    }
+
+    s_http_resp_len = 0;
+    s_http_resp[0] = '\0';
+    esp_err_t err = esp_http_client_perform(client);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "POST %s failed: %s", path, esp_err_to_name(err));
+        esp_http_client_cleanup(s_http);
+        s_http = NULL;
+        return false;
+    }
+    int status = esp_http_client_get_status_code(client);
+    if (resp != NULL && resp_cap > 1) {
+        size_t n = s_http_resp_len < resp_cap - 1 ? s_http_resp_len : resp_cap - 1;
+        memcpy(resp, s_http_resp, n);
+        resp[n] = '\0';
+    }
+    if (status < 200 || status >= 300) {
+        ESP_LOGW(TAG, "POST %s -> HTTP %d: %.240s", path, status,
+                 (resp != NULL && resp[0] != '\0') ? resp : "(no body)");
+        return false;
+    }
+    return true;
+}
+
+static bool http_post_json(const char *path, const char *json, size_t len,
+                           char *resp, size_t resp_cap)
+{
+    return http_post_json_ex(path, json, len, resp, resp_cap, 6000);
+}
+#endif
+
 static uint16_t mag_x100_from_mag2(uint32_t mag2)
 {
     uint32_t lsb = fall_isqrt_u32(mag2);
-    return (uint16_t)((lsb * 100u + 1024u) / 2048u);
+    return (uint16_t)((lsb * 100u + 1024u) / (uint32_t)ACC_LSB_PER_G);
 }
 
 /* 有限字符集内找子串（JSON 帧很小，朴素扫描足够）。 */
@@ -201,6 +377,7 @@ static void device_id_from_mac(void)
              mac[3], mac[4], mac[5]);
 }
 
+#if !SW_CLOUD_DIRECT
 static bool send_json(const char *json, size_t len)
 {
     if (!s_have_bridge || s_cloud_sock < 0) {
@@ -211,24 +388,40 @@ static bool send_json(const char *json, size_t len)
                       sizeof(s_bridge_addr));
     return sent == (int)len;
 }
+#endif
 
 static bool build_status_json(char *buf, size_t cap, size_t *out_len)
 {
     cloud_status_copy_t status;
     status_copy_locked(&status);
 
+    char occurred[40];
+    iso_now(occurred, sizeof(occurred));
     int n = snprintf(buf, cap,
-        "{\"v\":1,\"t\":\"status\",\"device_id\":\"%s\",\"boot_id\":%u,"
-        "\"device_ts_ms\":%u,\"body\":{\"uptime_ms\":%u,\"state\":\"%s\","
+        "{\"v\":1,\"kind\":\"status\",\"device_id\":\"%s\","
+        "\"boot_id\":%u,\"source\":\"live\",\"device_ts_ms\":%u,"
+        "\"occurred_at\":\"%s\",\"time_quality\":\"anchored\","
+        "\"body\":{\"uptime_ms\":%u,\"state\":\"%s\","
         "\"wearable_link\":%s,\"frames_ok\":%u,\"frames_bad\":%u,"
-        "\"oled_ok\":%s,\"sd_ok\":%s,\"sd_drop\":%u,\"csi_mode\":\"%s\"}}",
-        s_device_id, (unsigned)s_boot_id, (unsigned)now_ms(),
+        "\"oled_ok\":%s,\"sd_ok\":%s,\"sd_drop\":%u,\"csi_mode\":\"%s\"",
+        s_device_id, (unsigned)s_boot_id, (unsigned)now_ms(), occurred,
         (unsigned)status.uptime_ms,
         cloud_state_name(status.state),
         status.wearable_link ? "true" : "false",
         (unsigned)status.frames_ok, (unsigned)status.frames_bad,
         status.oled_ok ? "true" : "false", status.sd_ok ? "true" : "false",
         (unsigned)status.sd_drop, status.csi_mode);
+#if SW_CLOUD_DIRECT
+    int rssi = s_sta_rssi_dbm;
+    if (rssi > -1) rssi = -1;
+    if (rssi < -120) rssi = -120;
+    n += snprintf(buf + n, cap - (size_t)n,
+        ",\"bridge\":{\"bridge_id\":\"edge-bs\",\"outbox_pending\":%u,"
+        "\"rssi_dbm\":%d}}}",
+        (unsigned)cloud_uplink_pending_events(), rssi);
+#else
+    n += snprintf(buf + n, cap - (size_t)n, "}}");
+#endif
     if (n < 0 || (size_t)n >= cap) {
         return false;
     }
@@ -247,13 +440,16 @@ static bool build_evt_json(const cloud_evt_item_t *e, char *buf, size_t cap,
     char event_id[64];
     snprintf(event_id, sizeof(event_id), "%s:%u:%u",
              s_device_id, (unsigned)s_boot_id, (unsigned)seq);
+    char occurred[40];
+    iso_from_mono(e->now_ms, occurred, sizeof(occurred));
 
     int n = snprintf(buf, cap,
         "{\"v\":1,\"kind\":\"event\",\"device_id\":\"%s\",\"boot_id\":%u,"
-        "\"source\":\"live\",\"device_ts_ms\":%u,"
+        "\"source\":\"live\",\"device_ts_ms\":%u,\"occurred_at\":\"%s\","
+        "\"time_quality\":\"anchored\","
         "\"body\":{\"event_id\":\"%s\",\"evt_seq\":%u,\"type\":\"%s\","
         "\"replayed_after_outage\":false,\"payload\":{",
-        s_device_id, (unsigned)s_boot_id, (unsigned)e->now_ms,
+        s_device_id, (unsigned)s_boot_id, (unsigned)e->now_ms, occurred,
         event_id, (unsigned)seq, evt_type_name(e->type));
     if (n < 0 || (size_t)n >= cap) {
         return false;
@@ -341,10 +537,15 @@ static bool build_evt_json(const cloud_evt_item_t *e, char *buf, size_t cap,
         break;
     }
 
-    if (n < 0 || used + (size_t)n >= cap) {
+    if (n < 0 || used + (size_t)n + 2 > cap) {
         return false;
     }
-    *out_len = used + (size_t)n;
+    /* 各分支只闭合 payload/body（device.boot 还多一层 peripherals），
+     * 这里统一闭合最外层事件信封。 */
+    size_t end = used + (size_t)n;
+    buf[end] = '}';
+    buf[end + 1] = '\0';
+    *out_len = end + 1;
     return true;
 }
 
@@ -381,12 +582,53 @@ static bool evt_try_send_head(void)
     size_t len = 0;
     if (!build_evt_json(&e, json, sizeof(json), &len)) {
         ESP_LOGW(TAG, "evt json overflow, dropped");
+        s_ack_seq = e.evt_seq;
         return true;
     }
+#if SW_CLOUD_DIRECT
+    char event_id[64];
+    snprintf(event_id, sizeof(event_id), "%s:%u:%u",
+             s_device_id, (unsigned)s_boot_id, (unsigned)e.evt_seq);
+    char payload[EVT_JSON_MAX + 16];
+    int plen = snprintf(payload, sizeof(payload), "{\"items\":[%s]}", json);
+    if (plen < 0 || (size_t)plen >= sizeof(payload)) {
+        ESP_LOGW(TAG, "evt batch overflow, dropped");
+        s_ack_seq = e.evt_seq;
+        return true;
+    }
+    char resp[CLOUD_HTTP_RESP_MAX];
+    if (e.attempts == 0) {
+        ESP_LOGI(TAG, "EVT #%u tx (%d B)", (unsigned)e.evt_seq, plen);
+    }
+    bool sent = http_post_json("/api/v1/ingest/events", payload, (size_t)plen,
+                               resp, sizeof(resp));
+    if (sent && strstr(resp, event_id) != NULL) {
+        s_ack_seq = e.evt_seq;
+        ESP_LOGI(TAG, "EVT #%u %s accepted",
+                 (unsigned)e.evt_seq, evt_type_name(e.type));
+        return true;
+    }
+    xSemaphoreTake(s_evt_mtx, portMAX_DELAY);
+    if (s_evt_count > 0 && s_evt_ring[s_evt_head].evt_seq == e.evt_seq) {
+        if (sent) {
+            s_evt_ring[s_evt_head].attempts++;
+            if (s_evt_ring[s_evt_head].attempts >= 3) {
+                ESP_LOGW(TAG, "EVT #%u rejected by cloud, dropped: %.200s",
+                         (unsigned)e.evt_seq, resp);
+                s_ack_seq = e.evt_seq;
+            }
+        }
+    }
+    xSemaphoreGive(s_evt_mtx);
+    if (!sent) {
+        ESP_LOGD(TAG, "EVT #%u queued for retry", (unsigned)e.evt_seq);
+    }
+#else
     if (send_json(json, len)) {
         ESP_LOGI(TAG, "EVT #%u %s sent (%u B)",
                  (unsigned)e.evt_seq, evt_type_name(e.type), (unsigned)len);
     }
+#endif
     return true;
 }
 
@@ -394,6 +636,7 @@ static bool evt_try_send_head(void)
  * TEL 二进制微批（§1.6.3，12B 头 + N x 27B）
  * ========================================================================== */
 
+#if !SW_CLOUD_DIRECT
 static void put_u16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)(v & 0xFF);
@@ -461,11 +704,13 @@ static void tel_batch_send(void)
                (struct sockaddr *)&s_bridge_addr, sizeof(s_bridge_addr));
     }
 }
+#endif
 
 /* ==========================================================================
  * cloud_task：HELLO 接收 / ACK / EVT 重传 / TEL 打包
  * ========================================================================== */
 
+#if !SW_CLOUD_DIRECT
 static bool handle_hello(const char *buf, int len, uint32_t now)
 {
     /* 格式校验只看前缀与 boot_id 字段，桥 id 与 resume 语义由桥维护。 */
@@ -612,6 +857,395 @@ static void cloud_task(void *arg)
         }
     }
 }
+#endif /* !SW_CLOUD_DIRECT */
+
+#if SW_CLOUD_DIRECT
+static void direct_drop_telemetry_locked(void)
+{
+    s_telemetry_dropped += (uint32_t)s_point_count * CLOUD_TEL_GROUP;
+    s_telemetry_dropped += (uint32_t)s_group_count;
+    s_point_count = 0;
+    s_group_count = 0;
+}
+
+/* 调用方需持有 s_tel_mtx。每 5 帧合成一个 100ms 保峰点。 */
+static void direct_accumulate_locked(const cloud_tel_frame_t *fr)
+{
+    s_group[s_group_count++] = *fr;
+    if (s_group_count < CLOUD_TEL_GROUP) {
+        return;
+    }
+
+    cloud_point_t p = { 0 };
+    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+    float peak_acc2 = 0.0f, peak_gyro2 = 0.0f;
+    for (int i = 0; i < CLOUD_TEL_GROUP; i++) {
+        const cloud_tel_frame_t *f = &s_group[i];
+        sx += (float)f->acc[0];
+        sy += (float)f->acc[1];
+        sz += (float)f->acc[2];
+        float a2 = (float)fall_acc_magnitude2(f->acc);
+        if (a2 > peak_acc2) peak_acc2 = a2;
+        float g2 = (float)f->gyro[0] * f->gyro[0]
+                 + (float)f->gyro[1] * f->gyro[1]
+                 + (float)f->gyro[2] * f->gyro[2];
+        if (g2 > peak_gyro2) peak_gyro2 = g2;
+        if (f->csi_var > p.csi_var) p.csi_var = f->csi_var;
+        if (f->state > p.state) p.state = f->state;
+    }
+    p.ts_ms = s_group[0].ts_ms;
+    p.acc_g[0] = sx / CLOUD_TEL_GROUP / ACC_LSB_PER_G;
+    p.acc_g[1] = sy / CLOUD_TEL_GROUP / ACC_LSB_PER_G;
+    p.acc_g[2] = sz / CLOUD_TEL_GROUP / ACC_LSB_PER_G;
+    p.acc_peak_g = sqrtf(peak_acc2) / ACC_LSB_PER_G;
+    p.gyro_peak_dps = sqrtf(peak_gyro2) / 16.384f;
+    if (p.acc_peak_g <= 0.0f) p.acc_peak_g = 0.001f;
+    s_group_count = 0;
+
+    if (s_point_count < CLOUD_POINT_MAX) {
+        s_points[s_point_count++] = p;
+    } else {
+        memmove(&s_points[0], &s_points[1],
+                sizeof(cloud_point_t) * (CLOUD_POINT_MAX - 1));
+        s_points[CLOUD_POINT_MAX - 1] = p;
+        s_telemetry_dropped += CLOUD_TEL_GROUP;
+    }
+}
+
+static bool direct_send_status(void)
+{
+    char json[STATUS_JSON_MAX + 160];
+    size_t len = 0;
+    if (!build_status_json(json, sizeof(json), &len)) {
+        ESP_LOGW(TAG, "status json overflow");
+        return false;
+    }
+    return http_post_json("/api/v1/ingest/heartbeats", json, len, NULL, 0);
+}
+
+static bool direct_send_telemetry(void)
+{
+    cloud_point_t pts[CLOUD_POINT_MAX];
+    int n;
+    xSemaphoreTake(s_tel_mtx, portMAX_DELAY);
+    n = s_point_count;
+    memcpy(pts, s_points, sizeof(cloud_point_t) * (size_t)n);
+    s_point_count = 0;
+    xSemaphoreGive(s_tel_mtx);
+    if (n == 0) {
+        return true;
+    }
+
+    char occurred[40];
+    iso_from_mono(pts[0].ts_ms, occurred, sizeof(occurred));
+    char json[2048];
+    int used = snprintf(json, sizeof(json),
+        "{\"v\":1,\"kind\":\"telemetry\",\"device_id\":\"%s\",\"boot_id\":%u,"
+        "\"source\":\"live\",\"device_ts_ms\":%u,\"occurred_at\":\"%s\","
+        "\"time_quality\":\"anchored\",\"body\":{\"dt_ms\":100,\"points\":[",
+        s_device_id, (unsigned)s_boot_id, (unsigned)pts[0].ts_ms, occurred);
+    if (used < 0 || used >= (int)sizeof(json)) {
+        s_telemetry_dropped += (uint32_t)n * CLOUD_TEL_GROUP;
+        return false;
+    }
+    for (int i = 0; i < n; i++) {
+        uint32_t off = pts[i].ts_ms >= pts[0].ts_ms
+                           ? pts[i].ts_ms - pts[0].ts_ms : 0u;
+        int m = snprintf(json + used, sizeof(json) - (size_t)used,
+            "%s{\"offset_ms\":%u,\"acc_g\":[%.4f,%.4f,%.4f],"
+            "\"acc_peak_g\":%.4f,\"gyro_peak_dps\":%.3f,"
+            "\"csi_var\":%u,\"state\":%u}",
+            i == 0 ? "" : ",", (unsigned)off,
+            pts[i].acc_g[0], pts[i].acc_g[1], pts[i].acc_g[2],
+            pts[i].acc_peak_g, pts[i].gyro_peak_dps,
+            (unsigned)pts[i].csi_var, (unsigned)pts[i].state);
+        if (m < 0 || used + m >= (int)sizeof(json)) {
+            s_telemetry_dropped += (uint32_t)(n - i) * CLOUD_TEL_GROUP;
+            return false;
+        }
+        used += m;
+    }
+    int tail = snprintf(json + used, sizeof(json) - (size_t)used, "]}}");
+    if (tail < 0 || used + tail >= (int)sizeof(json)) {
+        s_telemetry_dropped += (uint32_t)n * CLOUD_TEL_GROUP;
+        return false;
+    }
+    used += tail;
+    bool ok = http_post_json("/api/v1/ingest/telemetry", json, (size_t)used,
+                             NULL, 0);
+    if (!ok) {
+        s_telemetry_dropped += (uint32_t)n * CLOUD_TEL_GROUP;
+    }
+    return ok;
+}
+
+static int clip_nearest_index(const cloud_tel_frame_t *frames, int count,
+                              uint32_t ts_ms)
+{
+    int best = 0;
+    uint32_t best_delta = 0xFFFFFFFFu;
+    for (int i = 0; i < count; i++) {
+        uint32_t delta = frames[i].ts_ms > ts_ms
+                             ? frames[i].ts_ms - ts_ms
+                             : ts_ms - frames[i].ts_ms;
+        if (delta < best_delta) {
+            best_delta = delta;
+            best = i;
+        }
+    }
+    return best;
+}
+
+static void clip_clear(void)
+{
+    free(s_clip_json);
+    s_clip_json = NULL;
+    s_clip_json_len = 0;
+    s_clip_attempts = 0;
+    s_clip_last_try_ms = 0;
+    free(s_clip_frames);
+    s_clip_frames = NULL;
+    s_clip_frame_count = 0;
+    s_clip_impact_idx = 0;
+    s_clip_confirm_idx = 0;
+    s_clip_frozen = false;
+    s_clip_pending = false;
+}
+
+static bool clip_freeze(void)
+{
+    if (s_clip_frozen) {
+        return true;
+    }
+    cloud_tel_frame_t *all = malloc(sizeof(cloud_tel_frame_t) * CLIP_RING_CAP);
+    if (all == NULL) {
+        ESP_LOGW(TAG, "CLIP freeze: no memory");
+        return false;
+    }
+
+    int count;
+    xSemaphoreTake(s_tel_mtx, portMAX_DELAY);
+    count = s_clip_count;
+    int start = (s_clip_head - count + CLIP_RING_CAP) % CLIP_RING_CAP;
+    for (int i = 0; i < count; i++) {
+        all[i] = s_clip_ring[(start + i) % CLIP_RING_CAP];
+    }
+    xSemaphoreGive(s_tel_mtx);
+
+    if (count < 10) {
+        free(all);
+        ESP_LOGW(TAG, "CLIP freeze: only %d frames", count);
+        return false;
+    }
+
+    int impact = clip_nearest_index(all, count, s_clip_impact_ms);
+    int confirm = clip_nearest_index(all, count, s_clip_confirm_ms);
+    if (confirm < impact) {
+        confirm = impact;
+    }
+    int pre = (int)(CLIP_PRE_MS * 50u / 1000u);
+    int post = (int)(CLIP_POST_MS * 50u / 1000u);
+    int lo = impact - pre;
+    int hi = confirm + post;
+    if (lo < 0) lo = 0;
+    if (hi > count) hi = count;
+    if (hi - lo < 10) {
+        free(all);
+        ESP_LOGW(TAG, "CLIP freeze: window too short");
+        return false;
+    }
+    ESP_LOGI(TAG, "CLIP freeze count=%d impact=%d confirm=%d lo=%d hi=%d "
+                  "ts0=%u tsN=%u impact_ms=%u confirm_ms=%u",
+             count, impact, confirm, lo, hi, (unsigned)all[0].ts_ms,
+             (unsigned)all[count - 1].ts_ms, (unsigned)s_clip_impact_ms,
+             (unsigned)s_clip_confirm_ms);
+    int rows = hi - lo;
+    cloud_tel_frame_t *window = malloc(sizeof(cloud_tel_frame_t) * (size_t)rows);
+    if (window == NULL) {
+        free(all);
+        ESP_LOGW(TAG, "CLIP freeze: no memory for window");
+        return false;
+    }
+    memcpy(window, &all[lo], sizeof(cloud_tel_frame_t) * (size_t)rows);
+    free(all);
+
+    s_clip_frames = window;
+    s_clip_frame_count = rows;
+    s_clip_impact_idx = impact - lo;
+    s_clip_confirm_idx = confirm - lo;
+    s_clip_frozen = true;
+    ESP_LOGI(TAG, "CLIP frozen %d rows", rows);
+    return true;
+}
+
+static bool clip_prepare(void)
+{
+    if (!s_clip_frozen || s_clip_frames == NULL || s_clip_frame_count < 10) {
+        return false;
+    }
+    const cloud_tel_frame_t *frames = s_clip_frames;
+    int count = s_clip_frame_count;
+    int impact = s_clip_impact_idx;
+    int confirm = s_clip_confirm_idx;
+
+    ESP_LOGI(TAG, "CLIP prepare rows=%d free_heap=%u", count,
+             (unsigned)esp_get_free_heap_size());
+    char *json = malloc(CLIP_JSON_MAX);
+    if (json == NULL) {
+        ESP_LOGW(TAG, "CLIP prepare: no memory for json");
+        return false;
+    }
+
+    char occurred[40];
+    iso_from_mono(frames[0].ts_ms, occurred, sizeof(occurred));
+    int used = snprintf(json, CLIP_JSON_MAX,
+        "{\"v\":1,\"kind\":\"clip\",\"device_id\":\"%s\",\"boot_id\":%u,"
+        "\"source\":\"live\",\"device_ts_ms\":%u,\"occurred_at\":\"%s\","
+        "\"time_quality\":\"anchored\",\"body\":{\"event_id\":\"%s\","
+        "\"rate_hz\":50,\"scale\":{\"acc_lsb_per_g\":%.1f,"
+        "\"gyro_lsb_per_dps\":%.3f},\"impact_index\":%d,\"confirm_index\":%d,"
+        "\"columns\":[\"Timestamp_ms\",\"Seq\",\"AccX\",\"AccY\",\"AccZ\","
+        "\"GyroX\",\"GyroY\",\"GyroZ\",\"CSI_Variance\",\"State\"],\"rows\":[",
+        s_device_id, (unsigned)s_boot_id, (unsigned)frames[0].ts_ms, occurred,
+        s_clip_event_id, (double)ACC_LSB_PER_G, 16.384, impact, confirm);
+    if (used < 0 || used >= CLIP_JSON_MAX) {
+        free(json);
+        return false;
+    }
+
+    for (int i = 0; i < count; i++) {
+        const cloud_tel_frame_t *f = &frames[i];
+        int n = snprintf(json + used, CLIP_JSON_MAX - (size_t)used,
+            "%s[%u,%u,%d,%d,%d,%d,%d,%d,%u,%u]",
+            i == 0 ? "" : ",", (unsigned)f->ts_ms, (unsigned)f->seq,
+            (int)f->acc[0], (int)f->acc[1], (int)f->acc[2],
+            (int)f->gyro[0], (int)f->gyro[1], (int)f->gyro[2],
+            (unsigned)f->csi_var, (unsigned)f->state);
+        if (n < 0 || used + n >= CLIP_JSON_MAX) {
+            free(json);
+            ESP_LOGW(TAG, "CLIP prepare: json overflow");
+            return false;
+        }
+        used += n;
+    }
+    int tail = snprintf(json + used, CLIP_JSON_MAX - (size_t)used, "]}}");
+    if (tail < 0 || used + tail >= CLIP_JSON_MAX) {
+        free(json);
+        return false;
+    }
+    used += tail;
+
+    s_clip_json = json;
+    s_clip_json_len = (size_t)used;
+    s_clip_attempts = 0;
+    s_clip_last_try_ms = 0;
+    ESP_LOGI(TAG, "CLIP prepared %d rows, %u B", count, (unsigned)used);
+    return true;
+}
+
+static void clip_try_send(void)
+{
+    if (s_clip_json == NULL && !clip_prepare()) {
+        clip_clear();
+        return;
+    }
+    s_clip_last_try_ms = now_ms();
+    char resp[CLOUD_HTTP_RESP_MAX];
+    bool ok = http_post_json_ex("/api/v1/ingest/clips", s_clip_json,
+                                s_clip_json_len, resp, sizeof(resp),
+                                CLIP_HTTP_TIMEOUT_MS);
+    if (ok) {
+        ESP_LOGI(TAG, "CLIP accepted %s", s_clip_event_id);
+        clip_clear();
+        return;
+    }
+    s_clip_attempts++;
+    if (s_clip_attempts >= 3) {
+        ESP_LOGW(TAG, "CLIP dropped after %d attempts", s_clip_attempts);
+        clip_clear();
+    }
+}
+
+static void cloud_task_direct(void *arg)
+{
+    (void)arg;
+    ESP_LOGI(TAG, "direct cloud uplink: %s dev=%s", SW_CLOUD_BASE_URL,
+             s_device_id);
+    uint32_t last_status_ms = 0;
+    uint32_t last_tel_ms = 0;
+    uint32_t last_evt_ms = 0;
+    bool was_ready = false;
+
+    while (1) {
+        uint32_t now = now_ms();
+        bool ready = s_net_connected && s_time_synced;
+        s_have_bridge = ready;
+
+        if (ready != was_ready) {
+            ESP_LOGI(TAG, "cloud link %s (wifi=%d ntp=%d rssi=%d)",
+                     ready ? "UP" : "DOWN", (int)s_net_connected,
+                     (int)s_time_synced, s_sta_rssi_dbm);
+            was_ready = ready;
+        }
+        if (!ready) {
+            xSemaphoreTake(s_tel_mtx, portMAX_DELAY);
+            direct_drop_telemetry_locked();
+            xSemaphoreGive(s_tel_mtx);
+            if (s_clip_pending && !s_clip_frozen) {
+                uint32_t clip_now = now_ms();
+                if (clip_now > s_clip_trigger_ms &&
+                    clip_now - s_clip_trigger_ms >= CLIP_POST_MS) {
+                    clip_freeze();
+                }
+            }
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
+        }
+        evt_drop_acked();
+        if (s_evt_count > 0 &&
+            (last_evt_ms == 0 || now - last_evt_ms >= 500)) {
+            last_evt_ms = now;
+            evt_try_send_head();
+        }
+
+        if (last_status_ms == 0 || now - last_status_ms >= 1000) {
+            last_status_ms = now;
+            direct_send_status();
+        }
+
+        if (s_point_count > 0 &&
+            (last_tel_ms == 0 || now - last_tel_ms >= 1000 ||
+             s_point_count >= CLOUD_POINT_MAX)) {
+            last_tel_ms = now;
+            direct_send_telemetry();
+        }
+
+        if (s_clip_pending) {
+            __sync_synchronize();
+            uint32_t clip_now = now_ms();
+            uint32_t age = clip_now > s_clip_trigger_ms
+                               ? clip_now - s_clip_trigger_ms : 0;
+            if (age > CLIP_TOTAL_TIMEOUT_MS) {
+                ESP_LOGW(TAG, "CLIP timeout age=%u now=%u trigger=%u, dropped",
+                         (unsigned)age, (unsigned)clip_now,
+                         (unsigned)s_clip_trigger_ms);
+                clip_clear();
+            } else {
+                if (!s_clip_frozen && age >= CLIP_POST_MS) {
+                    clip_freeze();
+                }
+                if (s_clip_frozen &&
+                    (int32_t)(s_ack_seq - s_clip_evt_seq) >= 0 &&
+                    (s_clip_json == NULL || s_clip_last_try_ms == 0 ||
+                     clip_now - s_clip_last_try_ms >= CLIP_RETRY_MS)) {
+                    clip_try_send();
+                }
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+#endif /* SW_CLOUD_DIRECT */
 
 /* ==========================================================================
  * 公开接口
@@ -648,7 +1282,11 @@ esp_err_t cloud_uplink_start(void)
     s_evt_count = 1;
     xSemaphoreGive(s_evt_mtx);
 
+#if SW_CLOUD_DIRECT
+    if (xTaskCreate(cloud_task_direct, "cloud_up", 8192, NULL, 3, NULL) != pdPASS) {
+#else
     if (xTaskCreate(cloud_task, "cloud_up", 6144, NULL, 3, NULL) != pdPASS) {
+#endif
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
@@ -687,6 +1325,21 @@ void cloud_uplink_push_event(cloud_evt_type_t type, const fall_detector_t *det,
         s_confirm_start_ms = event_ms;
         snprintf(s_last_confirmed_event_id, sizeof(s_last_confirmed_event_id),
                  "%s:%u:%u", s_device_id, (unsigned)s_boot_id, (unsigned)e.evt_seq);
+        if (!s_clip_pending) {
+            s_clip_evt_seq    = e.evt_seq;
+            s_clip_impact_ms  = e.impact_time_ms;
+            s_clip_confirm_ms = e.confirm_time_ms ? e.confirm_time_ms : event_ms;
+            s_clip_trigger_ms = event_ms;
+            snprintf(s_clip_event_id, sizeof(s_clip_event_id), "%s",
+                     s_last_confirmed_event_id);
+            ESP_LOGI(TAG, "CLIP armed evt=%u impact=%u confirm=%u trigger=%u",
+                     (unsigned)s_clip_evt_seq, (unsigned)s_clip_impact_ms,
+                     (unsigned)s_clip_confirm_ms, (unsigned)s_clip_trigger_ms);
+            __sync_synchronize();
+            s_clip_pending = true;
+        } else {
+            ESP_LOGW(TAG, "clip busy, skip event #%u", (unsigned)e.evt_seq);
+        }
     }
     if (type == CLOUD_EVT_LINK_LOST) {
         s_link_lost_ms = event_ms;
@@ -736,6 +1389,14 @@ void cloud_uplink_push_tel(const cloud_tel_frame_t *frame)
         }
     }
     xSemaphoreTake(s_tel_mtx, portMAX_DELAY);
+#if SW_CLOUD_DIRECT
+    s_clip_ring[s_clip_head] = *frame;
+    s_clip_head = (s_clip_head + 1) % CLIP_RING_CAP;
+    if (s_clip_count < CLIP_RING_CAP) {
+        s_clip_count++;
+    }
+    direct_accumulate_locked(frame);
+#else
     if (s_tel_count < CLOUD_TEL_FRAMES_PER_BATCH) {
         s_tel_ring[s_tel_count++] = *frame;
     } else {
@@ -745,12 +1406,27 @@ void cloud_uplink_push_tel(const cloud_tel_frame_t *frame)
         s_tel_ring[CLOUD_TEL_FRAMES_PER_BATCH - 1] = *frame;
         s_tel_dropped++;
     }
+#endif
     xSemaphoreGive(s_tel_mtx);
 }
 
 bool cloud_uplink_bridge_online(void)
 {
     return s_have_bridge;
+}
+
+void cloud_uplink_set_network(bool connected, int rssi_dbm)
+{
+    s_net_connected = connected;
+    s_sta_rssi_dbm = rssi_dbm;
+    if (!connected) {
+        s_have_bridge = false;
+    }
+}
+
+void cloud_uplink_set_time_synced(bool synced)
+{
+    s_time_synced = synced;
 }
 
 uint32_t cloud_uplink_pending_events(void)
@@ -765,6 +1441,9 @@ uint32_t cloud_uplink_tel_dropped(void)
 {
     xSemaphoreTake(s_tel_mtx, portMAX_DELAY);
     uint32_t n = s_tel_dropped;
+#if SW_CLOUD_DIRECT
+    n += s_telemetry_dropped;
+#endif
     xSemaphoreGive(s_tel_mtx);
     return n;
 }

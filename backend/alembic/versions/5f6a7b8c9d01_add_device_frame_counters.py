@@ -7,6 +7,7 @@ Create Date: 2026-12-06
 from typing import Sequence, Union
 
 from alembic import op
+from sqlalchemy import inspect
 import sqlalchemy as sa
 
 
@@ -17,9 +18,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    existing = {column["name"] for column in inspect(bind).get_columns("devices")}
     with op.batch_alter_table("devices") as batch_op:
-        batch_op.add_column(sa.Column("frames_ok", sa.Integer(), nullable=False, server_default="0"))
-        batch_op.add_column(sa.Column("frames_bad", sa.Integer(), nullable=False, server_default="0"))
+        if "frames_ok" not in existing:
+            batch_op.add_column(sa.Column("frames_ok", sa.Integer(), nullable=False, server_default="0"))
+        if "frames_bad" not in existing:
+            batch_op.add_column(sa.Column("frames_bad", sa.Integer(), nullable=False, server_default="0"))
 
 
 def downgrade() -> None:

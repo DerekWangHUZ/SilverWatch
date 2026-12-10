@@ -23,16 +23,21 @@ _LIVE_DEVICE_ID_PATTERN = r"^bs-[0-9a-f]{6}$"
 
 async def main() -> None:
     s = get_settings()
+    seed_demo = s.env.lower() != "prod"
     init_engine(s.database_url)
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
     async with session_scope() as session:
         # 老人档案（先 flush：devices.elder_id 外键依赖）
-        elders = {
-            "eld_demo_01": ("张奶奶（演示档案）", 78, "居家独居"),
-            "eld_demo_02": ("李爷爷（演示档案）", 75, "居家独居"),
-        }
+        elders = {}
+        if seed_demo:
+            elders.update({
+                "eld_demo_01": ("张奶奶（演示档案）", 78, "居家独居"),
+                "eld_demo_02": ("李爷爷（演示档案）", 75, "居家独居"),
+            })
+        if s.live_device_id and s.live_device_token:
+            elders["eld_live_01"] = ("真机联调档案", 78, "居家独居")
         for elder_id, (name, age, mode) in elders.items():
             exists = (await session.execute(
                 select(Elder).where(Elder.elder_id == elder_id)
@@ -42,10 +47,12 @@ async def main() -> None:
         await session.flush()
 
         # 边缘设备（Device Token 只存哈希）
-        devices = {
-            "bs-replay01": ("eld_demo_01", s.demo_device_token),
-            "bs-a1b2c3": ("eld_demo_02", "dev-token-bs-a1b2c3"),
-        }
+        devices = {}
+        if seed_demo:
+            devices.update({
+                "bs-replay01": ("eld_demo_01", s.demo_device_token),
+                "bs-a1b2c3": ("eld_demo_02", "dev-token-bs-a1b2c3"),
+            })
         for device_id, (elder_id, token) in devices.items():
             exists = (await session.execute(
                 select(Device).where(Device.device_id == device_id)
@@ -70,20 +77,26 @@ async def main() -> None:
             if live_device is None:
                 session.add(Device(
                     device_id=s.live_device_id,
-                    elder_id="eld_demo_01",
+                    elder_id="eld_live_01",
                     token_hash=device_token_hash(s.live_device_token),
                     fw_version="sw-bs-1.0.0",
                 ))
             else:
+                live_device.elder_id = "eld_live_01"
                 live_device.token_hash = device_token_hash(s.live_device_token)
 
-        # 三角色演示账号
+        # 基础账号；演示角色仅在非生产环境播种
         users = [
             ("caregiver_demo", "caregiver", "值班照护员-李", []),
-            ("family_demo", "family", "家属-王", ["eld_demo_01"]),
-            ("family_demo2", "family", "家属-赵", ["eld_demo_02"]),
-            ("demo", "demo", "评委演示", []),
         ]
+        if "eld_live_01" in elders:
+            users.append(("family_live", "family", "家属-真机", ["eld_live_01"]))
+        if seed_demo:
+            users += [
+                ("family_demo", "family", "家属-王", ["eld_demo_01"]),
+                ("family_demo2", "family", "家属-赵", ["eld_demo_02"]),
+                ("demo", "demo", "评委演示", []),
+            ]
         for username, role, display, bound in users:
             exists = (await session.execute(
                 select(User).where(User.username == username)
@@ -99,8 +112,9 @@ async def main() -> None:
                 ))
 
         await session.commit()
-    print("数据库初始化完成：表结构 + 种子数据（caregiver_demo / family_demo / demo，"
-          f"密码均为 {s.seed_password}）")
+    print("数据库初始化完成：表结构 + 种子数据（"
+          + " / ".join(username for username, *_ in users)
+          + f"；密码均为 {s.seed_password}）")
 
 
 if __name__ == "__main__":

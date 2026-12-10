@@ -69,7 +69,7 @@ def _raw18(seq, acc=(0, 0, 2048)):
 
 
 def _tel_packet(boot_id, batch_seq, frames):
-    header = struct.pack("<2sBBIBBB", b"SW", 1, 0x10, boot_id, batch_seq, len(frames), 0)
+    header = struct.pack("<2sBBIHBB", b"SW", 1, 0x10, boot_id, batch_seq, len(frames), 0)
     body = b"".join(
         struct.pack("<IBI18s", ts, state, csi, _raw18(seq))
         for ts, seq, state, csi in frames
@@ -279,6 +279,24 @@ def test_live_bridge_handles_cross_packet_telemetry(tmp_path):
     _run_bridge(bridge, [_status_packet(), first, second], duration=0.1)
     assert len(sink.telemetry) == 1
     assert len(bridge._telemetry_buffer) == 0
+    bridge.close()
+
+
+def test_live_bridge_drains_short_bucket_after_timestamp_jitter(tmp_path):
+    sink = RecordingSink()
+    bridge = LiveBridge(
+        sink,
+        station_address=("127.0.0.1", 1),
+        bind_address=("127.0.0.1", 0),
+        outbox_path=tmp_path / "outbox.db",
+        hello_interval_s=10,
+    )
+    # 60ms 抖动让首个 100ms 窗口只有 4 帧；旧实现会永久卡住缓冲头。
+    timestamps = [1000, 1019, 1039, 1059, 1119, 1141, 1165, 1179, 1200, 1220]
+    packet = _tel_packet(42, 0, [(ts, index, 0, 0) for index, ts in enumerate(timestamps)])
+    _run_bridge(bridge, [_status_packet(), packet], duration=0.1)
+    assert sink.telemetry
+    assert len(bridge._telemetry_buffer) < 5
     bridge.close()
 
 

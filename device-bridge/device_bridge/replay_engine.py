@@ -38,7 +38,9 @@ class ReplayEngine:
         self._device_id = device_id
         self._bridge_id = bridge_id
         self._frames = load_csv(csv_path)
-        self.boot_id = boot_id or (int(time.time()) % 100000 + 1)
+        # 单调递增的 boot_id：取模会让时间回绕后小于设备 last_boot_id，
+        # 后端按“旧 boot”丢弃整轮事件（演示不再生成工单）。
+        self.boot_id = boot_id or (int(time.time()) % (2**32))
         self.scenario_id = Path(csv_path).stem
 
     def run(self, sink, speed: float = 1.0, simulate_outage: bool = False,

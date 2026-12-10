@@ -14,7 +14,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api import auth, demo, elders, incidents, ingest, notifications, ws, ws_ticket
+from app.ai.weekly import run_report_scheduler
+from app.api import auth, demo, elders, incidents, ingest, notifications, reports, ws, ws_ticket
 from app.core.config import get_settings
 from app.core.errors import ApiProblem
 from app.core.log_redact import install_access_log_redaction
@@ -50,6 +51,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(pubsub_listener(stop), name="ws-pubsub"),
         asyncio.create_task(run_interpret_worker(stop), name="ai-worker"),
     ]
+    if s.env != "test":
+        tasks.append(asyncio.create_task(run_report_scheduler(stop), name="weekly-reports"))
     logger.info("SilverWatch backend 已启动（env=%s）", s.env)
     try:
         yield
@@ -94,7 +97,7 @@ def create_app() -> FastAPI:
             media_type="application/problem+json",
         )
 
-    for router in (auth.router, elders.router, incidents.router,
+    for router in (auth.router, elders.router, reports.router, incidents.router,
                    notifications.router, demo.router, ingest.router,
                    ws_ticket.router, ws.router):
         app.include_router(router, prefix="/api/v1")

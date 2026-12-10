@@ -65,8 +65,8 @@ class DeviceOut(BaseModel):
     csi_mode: str = "stub"
     fw_version: str = ""
     current_edge_state: str = "idle"
-    frames_ok: int = 0
-    frames_bad: int = 0
+    frames_ok: int | None = None
+    frames_bad: int | None = None
 
 
 class DeviceDetailOut(DeviceOut):
@@ -254,3 +254,27 @@ class DemoRunOut(BaseModel):
     status: str
     device_id: str
     outbox_pending: int = 0
+
+
+# ---------- AI 健康周报 ----------
+
+class WeeklyReportContent(BaseModel):
+    summary: str
+    risk_level: Literal["low", "medium", "high", "critical"]
+    fall_count: int = Field(ge=0)
+    near_miss_count: int = Field(ge=0)
+    activity_trend: Literal["up", "down", "stable"]
+    recommendations: list[str]
+    family_summary: str
+    model_meta: dict = {}
+
+
+class WeeklyReportOut(BaseModel):
+    report_id: str
+    elder_id: str
+    period_key: str
+    period_start: str
+    period_end: str
+    status: Literal["pending", "ready", "fallback"]
+    content: WeeklyReportContent
+    created_at: str

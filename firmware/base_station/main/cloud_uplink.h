@@ -63,6 +63,10 @@ void cloud_uplink_push_event(cloud_evt_type_t type, const fall_detector_t *det,
 void cloud_uplink_push_tel(const cloud_tel_frame_t *frame);
 void cloud_uplink_set_status(const cloud_status_snapshot_t *status);
 
+/* 直连模式：由 WiFi/SNTP 事件维护云端可达状态。 */
+void cloud_uplink_set_network(bool connected, int rssi_dbm);
+void cloud_uplink_set_time_synced(bool synced);
+
 /* 最近一次 HELLO 的桥地址是否仍在有效期内（统计与调试用）。 */
 bool cloud_uplink_bridge_online(void);
 

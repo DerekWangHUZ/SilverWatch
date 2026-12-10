@@ -119,6 +119,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/elders/{elder_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Elder Weekly Report */
+        get: operations["elder_weekly_report_api_v1_elders__elder_id__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/incidents": {
         parameters: {
             query?: never;
@@ -563,16 +580,10 @@ export interface components {
              * @default idle
              */
             current_edge_state: string;
-            /**
-             * Frames Ok
-             * @default 0
-             */
-            frames_ok: number;
-            /**
-             * Frames Bad
-             * @default 0
-             */
-            frames_bad: number;
+            /** Frames Ok */
+            frames_ok?: number | null;
+            /** Frames Bad */
+            frames_bad?: number | null;
             /**
              * Last Boot Id
              * @default 0
@@ -634,16 +645,10 @@ export interface components {
              * @default idle
              */
             current_edge_state: string;
-            /**
-             * Frames Ok
-             * @default 0
-             */
-            frames_ok: number;
-            /**
-             * Frames Bad
-             * @default 0
-             */
-            frames_bad: number;
+            /** Frames Ok */
+            frames_ok?: number | null;
+            /** Frames Bad */
+            frames_bad?: number | null;
         };
         /** ElderCard */
         ElderCard: {
@@ -939,6 +944,57 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** WeeklyReportContent */
+        WeeklyReportContent: {
+            /** Summary */
+            summary: string;
+            /**
+             * Risk Level
+             * @enum {string}
+             */
+            risk_level: "low" | "medium" | "high" | "critical";
+            /** Fall Count */
+            fall_count: number;
+            /** Near Miss Count */
+            near_miss_count: number;
+            /**
+             * Activity Trend
+             * @enum {string}
+             */
+            activity_trend: "up" | "down" | "stable";
+            /** Recommendations */
+            recommendations: string[];
+            /** Family Summary */
+            family_summary: string;
+            /**
+             * Model Meta
+             * @default {}
+             */
+            model_meta: {
+                [key: string]: unknown;
+            };
+        };
+        /** WeeklyReportOut */
+        WeeklyReportOut: {
+            /** Report Id */
+            report_id: string;
+            /** Elder Id */
+            elder_id: string;
+            /** Period Key */
+            period_key: string;
+            /** Period Start */
+            period_start: string;
+            /** Period End */
+            period_end: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "ready" | "fallback";
+            content: components["schemas"]["WeeklyReportContent"];
+            /** Created At */
+            created_at: string;
+        };
         /**
          * WsTicketResponse
          * @description WS 连接一次性票据：浏览器握手以 ?ticket= 携带，用后即焚。
@@ -1174,6 +1230,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TelemetryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    elder_weekly_report_api_v1_elders__elder_id__report_get: {
+        parameters: {
+            query?: {
+                period?: "last_7d";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                elder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklyReportOut"];
                 };
             };
             /** @description Validation Error */

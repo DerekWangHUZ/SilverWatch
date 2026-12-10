@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 
 from device_bridge.replay_engine import ReplayEngine
 
@@ -55,13 +56,20 @@ def main(argv=None) -> int:
         )
         try:
             while True:
-                bridge.run(stop=lambda: False, max_duration_s=1.0)
-                if bridge.device_id is not None:
-                    print(json.dumps({
-                        "device_id": bridge.device_id,
-                        "boot_id": bridge.boot_id,
-                        "outbox_pending": bridge.stats.outbox_pending,
-                    }, ensure_ascii=False), flush=True)
+                try:
+                    bridge.run(stop=lambda: False, max_duration_s=1.0)
+                    if bridge.device_id is not None:
+                        print(json.dumps({
+                            "device_id": bridge.device_id,
+                            "boot_id": bridge.boot_id,
+                            "outbox_pending": bridge.stats.outbox_pending,
+                        }, ensure_ascii=False), flush=True)
+                except Exception as exc:  # noqa: BLE001 —— 单轮异常不终止常驻桥
+                    print(json.dumps(
+                        {"error": str(exc), "outbox_pending": bridge.outbox.pending_count()},
+                        ensure_ascii=False,
+                    ), flush=True)
+                    time.sleep(1)
         except KeyboardInterrupt:
             print(json.dumps({
                 "device_id": bridge.device_id,

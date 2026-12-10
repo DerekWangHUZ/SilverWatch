@@ -14,6 +14,8 @@ export type Notification = S['NotificationOut']
 export type Point = S['TelemetryPointOut']
 export type Scenario = S['DemoScenarioOut']
 export type Run = S['DemoRunOut']
+export type WeeklyReport = S['WeeklyReportOut']
+export type WeeklyReportContent = S['WeeklyReportContent']
 export type IncidentFilters = paths['/api/v1/incidents']['get']['parameters']['query']
 
 // FastAPI returns a raw JSON response for the dual CSV/JSON endpoint, so its

@@ -10,7 +10,7 @@ from typing import Any
 from device_bridge.csv_loader import Frame
 
 
-TEL_HEADER = struct.Struct("<2sBBIBBB")
+TEL_HEADER = struct.Struct("<2sBBIHBB")
 TEL_FRAME = struct.Struct("<IBI18s")
 TEL_MAGIC = b"SW"
 TEL_TYPE = 0x10

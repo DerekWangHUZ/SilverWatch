@@ -5,6 +5,7 @@
 #include <math.h>
 #include <WiFiUdp.h>
 #include "esp32-hal-ledc.h"
+#include "esp32-hal-i2c.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "driver/rtc_io.h"
@@ -37,7 +38,23 @@ void setupLedFlash();
 // MPU 配置
 // ===========================
 
-const uint8_t MPU_ADDR = 0x68;
+const uint8_t MPU_ADDR_DEFAULT = 0x68;
+const uint8_t MPU_ADDR_ALT = 0x69;
+uint8_t MPU_ADDR = MPU_ADDR_DEFAULT;
+uint8_t mpuFoundMask = 0;
+uint8_t mpuWhoAmI = 0;
+uint8_t mpuInitStage = 0;
+uint8_t mpuBeginOk = 0;
+uint8_t mpuScanFirst = 0;
+uint8_t mpuScanCount = 0;
+uint8_t mpuWhoAttempts = 0;
+uint8_t i2c0InitBefore = 0;
+uint8_t i2c1InitBefore = 0;
+uint8_t mpuBbFoundMask = 0;
+int8_t mpuBbErr68 = -1;
+int8_t mpuBbErr69 = -1;
+int8_t mpuProbeErr68 = -1;
+int8_t mpuProbeErr69 = -1;
 
 // 使用 I2C 控制器 0；实测控制器 1 会与摄像头占用的总线冲突
 TwoWire MPUWire = TwoWire(0);
@@ -148,6 +165,68 @@ bool writeMpuRegister(uint8_t reg, uint8_t value) {
   return MPUWire.endTransmission() == 0;
 }
 
+void recoverMpuI2cBus() {
+  pinMode(15, OUTPUT_OPEN_DRAIN);
+  digitalWrite(15, HIGH);
+  pinMode(14, INPUT_PULLUP);
+  delayMicroseconds(10);
+  for (int i = 0; i < 9; i++) {
+    digitalWrite(15, LOW);
+    delayMicroseconds(5);
+    digitalWrite(15, HIGH);
+    delayMicroseconds(5);
+  }
+  pinMode(14, OUTPUT_OPEN_DRAIN);
+  digitalWrite(14, LOW);
+  delayMicroseconds(5);
+  digitalWrite(15, HIGH);
+  delayMicroseconds(5);
+  digitalWrite(14, HIGH);
+  delayMicroseconds(5);
+  pinMode(14, INPUT_PULLUP);
+  pinMode(15, INPUT_PULLUP);
+}
+
+static void mpuBbDelay() {
+  delayMicroseconds(5);
+}
+
+static bool mpuBbProbe(uint8_t addr7) {
+  pinMode(14, OUTPUT_OPEN_DRAIN);
+  pinMode(15, OUTPUT_OPEN_DRAIN);
+  digitalWrite(14, HIGH);
+  digitalWrite(15, HIGH);
+  mpuBbDelay();
+  digitalWrite(14, LOW);
+  mpuBbDelay();
+  digitalWrite(15, LOW);
+  mpuBbDelay();
+  for (int bit = 7; bit >= 0; bit--) {
+    digitalWrite(14, (addr7 << 1) & (1u << bit) ? HIGH : LOW);
+    mpuBbDelay();
+    digitalWrite(15, HIGH);
+    mpuBbDelay();
+    digitalWrite(15, LOW);
+    mpuBbDelay();
+  }
+  digitalWrite(14, HIGH);
+  mpuBbDelay();
+  digitalWrite(15, HIGH);
+  mpuBbDelay();
+  bool ack = (digitalRead(14) == LOW);
+  digitalWrite(15, LOW);
+  mpuBbDelay();
+  digitalWrite(14, LOW);
+  mpuBbDelay();
+  digitalWrite(15, HIGH);
+  mpuBbDelay();
+  digitalWrite(14, HIGH);
+  mpuBbDelay();
+  pinMode(14, INPUT_PULLUP);
+  pinMode(15, INPUT_PULLUP);
+  return ack;
+}
+
 bool readMpuBytes(uint8_t reg, uint8_t *data, uint8_t length) {
   MPUWire.beginTransmission(MPU_ADDR);
   MPUWire.write(reg);
@@ -244,7 +323,22 @@ void sendImuPacket(
 bool setupMpu() {
   // SDA=IO14，SCL=IO15，速度100kHz
   startupStep("MPU: I2C0 begin ENTER (SDA=14, SCL=15)");
+  i2c0InitBefore = i2cIsInit(0) ? 1u : 0u;
+  i2c1InitBefore = i2cIsInit(1) ? 1u : 0u;
+  recoverMpuI2cBus();
+  mpuBbFoundMask = 0;
+  bool bb68 = mpuBbProbe(MPU_ADDR_DEFAULT);
+  bool bb69 = mpuBbProbe(MPU_ADDR_ALT);
+  mpuBbErr68 = bb68 ? 0 : 1;
+  mpuBbErr69 = bb69 ? 0 : 1;
+  if (bb68) {
+    mpuBbFoundMask |= 0x01;
+  }
+  if (bb69) {
+    mpuBbFoundMask |= 0x02;
+  }
   bool busStarted = MPUWire.begin(14, 15, 100000);
+  mpuBeginOk = busStarted ? 1u : 0u;
   /*
    * I2C 超时保护：MPU 掉线或杜邦线松动时，Wire 会在 SDA 被拉低时长时间
    * 等待，把主循环的 50Hz 采样拖死（表现为数据停发、串口无输出）。
@@ -254,23 +348,65 @@ bool setupMpu() {
   startupStep(busStarted ? "MPU: I2C0 begin RETURN true"
                          : "MPU: I2C0 begin RETURN false");
   if (!busStarted) {
+    mpuInitStage = 1;
     Serial.println("MPU I2C启动失败");
     return false;
   }
 
   delay(100);
 
+  mpuScanFirst = 0;
+  mpuScanCount = 0;
+  for (uint8_t addr = 0x08; addr <= 0x77; addr++) {
+    MPUWire.beginTransmission(addr);
+    if (MPUWire.endTransmission() == 0) {
+      mpuScanCount++;
+      if (mpuScanFirst == 0) {
+        mpuScanFirst = addr;
+      }
+    }
+  }
+
+  mpuFoundMask = 0;
+  MPUWire.beginTransmission(MPU_ADDR_DEFAULT);
+  mpuProbeErr68 = (int8_t)MPUWire.endTransmission();
+  if (mpuProbeErr68 == 0) {
+    mpuFoundMask |= 0x01;
+    MPU_ADDR = MPU_ADDR_DEFAULT;
+  } else {
+    MPUWire.beginTransmission(MPU_ADDR_ALT);
+    mpuProbeErr69 = (int8_t)MPUWire.endTransmission();
+    if (mpuProbeErr69 == 0) {
+      mpuFoundMask |= 0x02;
+      MPU_ADDR = MPU_ADDR_ALT;
+    }
+  }
+  if (mpuFoundMask == 0) {
+    mpuInitStage = 2;
+    Serial.println("MPU I2C 地址无应答");
+    return false;
+  }
+
   uint8_t who = 0;
 
-  startupStep("MPU: WHO_AM_I read ENTER (addr=0x68, reg=0x75)");
-  bool whoRead = readMpuBytes(0x75, &who, 1);
+  startupStep("MPU: WHO_AM_I read ENTER (reg=0x75)");
+  bool whoRead = false;
+  for (mpuWhoAttempts = 1; mpuWhoAttempts <= 3; mpuWhoAttempts++) {
+    if (readMpuBytes(0x75, &who, 1)) {
+      whoRead = true;
+      break;
+    }
+    delay(100);
+  }
   startupStep(whoRead ? "MPU: WHO_AM_I read RETURN true"
                       : "MPU: WHO_AM_I read RETURN false");
   if (!whoRead) {
+    mpuInitStage = 3;
     Serial.println("无法读取MPU识别码");
     return false;
   }
 
+  mpuWhoAmI = who;
   Serial.printf("MPU WHO_AM_I = 0x%02X\n", who);
 
   bool ok = true;
@@ -291,10 +427,12 @@ bool setupMpu() {
   startupStep(ok ? "MPU: configuration writes RETURN true"
                  : "MPU: configuration writes RETURN false");
   if (!ok) {
+    mpuInitStage = 4;
     Serial.println("MPU寄存器设置失败");
     return false;
   }
 
+  mpuInitStage = 5;
   Serial.println("MPU启动成功");
   return true;
 }

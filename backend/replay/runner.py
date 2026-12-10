@@ -196,7 +196,9 @@ async def _replay(run_id: str, scenario: Scenario, elder_id: str,
                   speed: float, simulate_outage: bool, active_key: str) -> None:
     try:
         start_wall = datetime.now(tz=TZ_CN)
-        boot_id = int(time.time()) % 100000 + 1
+        # 单调整数 boot_id：取模回绕会低于设备 last_boot_id，导致整轮
+        # 事件被后端当作旧 boot 丢弃，演示不再生成工单。
+        boot_id = int(time.time()) % (2**32)
         await _bind_device(elder_id)
         sink = _PacedSink()
         if simulate_outage:

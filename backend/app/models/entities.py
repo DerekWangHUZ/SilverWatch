@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM 模型（全部 11 张表，含 P1 周报留位）。
+"""SQLAlchemy ORM 模型（全部 11 张表）。
 
 设计要点：
 - 业务主键为 ULID 字符串（inc_* / act_* / clip_* ...），自增 id 仅作内部索引；
@@ -64,8 +64,8 @@ class Device(Base):
     fw_version: Mapped[str] = mapped_column(String(64), default="")
     current_edge_state: Mapped[str] = mapped_column(String(16), default="idle")
     wearable_link: Mapped[bool] = mapped_column(Boolean, default=True)
-    frames_ok: Mapped[int] = mapped_column(Integer, default=0)
-    frames_bad: Mapped[int] = mapped_column(Integer, default=0)
+    frames_ok: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    frames_bad: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
     oled_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     sd_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     csi_mode: Mapped[str] = mapped_column(String(16), default="stub")
@@ -210,13 +210,17 @@ class Notification(Base):
 
 
 class Report(Base):
-    """P1 健康周报留位：本期仅建表，不实现生成逻辑。"""
+    """AI 健康周报：按老人与周期去重保存生成结果。"""
 
     __tablename__ = "reports"
+    __table_args__ = (
+        UniqueConstraint("elder_id", "period_key", name="uq_reports_elder_period"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     report_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     elder_id: Mapped[str] = mapped_column(String(64), index=True)
+    period_key: Mapped[str] = mapped_column(String(32), default="")
     period_start: Mapped[str] = mapped_column(String(40))
     period_end: Mapped[str] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(16), default="pending")

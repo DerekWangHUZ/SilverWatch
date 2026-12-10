@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DbDep
 from app.core.errors import problem_422
+from app.core.request_body import decode_json_body
 from app.schemas.ingest import (
     ClipEnvelope,
     EventEnvelope,
@@ -42,7 +43,7 @@ async def ingest_events(
 ) -> EventsIngestResult:
     """批量上报事件（1..100 条）：accepted / duplicates / rejected 三段语义。"""
     device = await _device_from_token(db, authorization)
-    raw = await request.json()
+    raw = await decode_json_body(request)
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
         raise problem_422("SCHEMA_VIOLATION", "请求体必须为 {\"items\": [...]}")
 
@@ -77,7 +78,7 @@ async def ingest_telemetry(
     authorization: str | None = Header(default=None),
 ) -> None:
     device = await _device_from_token(db, authorization)
-    raw = await request.json()
+    raw = await decode_json_body(request)
     reason = scan_privacy(raw)
     if reason:
         raise problem_422("PRIVACY_VIOLATION", reason)
@@ -95,7 +96,7 @@ async def ingest_clips(
     authorization: str | None = Header(default=None),
 ):
     device = await _device_from_token(db, authorization)
-    raw = await request.json()
+    raw = await decode_json_body(request)
     reason = scan_privacy(raw)
     if reason:
         raise problem_422("PRIVACY_VIOLATION", reason)
@@ -113,7 +114,7 @@ async def ingest_heartbeats(
     authorization: str | None = Header(default=None),
 ) -> None:
     device = await _device_from_token(db, authorization)
-    raw = await request.json()
+    raw = await decode_json_body(request)
     reason = scan_privacy(raw)
     if reason:
         raise problem_422("PRIVACY_VIOLATION", reason)

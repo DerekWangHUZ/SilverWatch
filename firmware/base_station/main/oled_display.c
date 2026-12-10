@@ -1134,14 +1134,14 @@ void oled_show_telemetry(const oled_status_t *s,
 
     /* 三轴加速度（原始值 -> 0.01g） */
     if (fresh) {
-        fmt_q(q, sizeof(q), ((int32_t)s->acc[0] * 100) / 2048, 100);
+        fmt_q(q, sizeof(q), ((int32_t)s->acc[0] * 100) / (int32_t)ACC_LSB_PER_G, 100);
         snprintf(row, sizeof(row), "X%s ", q);
     } else {
         snprintf(row, sizeof(row), "X --");
     }
     oled_draw_row(3, row);
     if (fresh) {
-        fmt_q(q, sizeof(q), ((int32_t)s->acc[1] * 100) / 2048, 100);
+        fmt_q(q, sizeof(q), ((int32_t)s->acc[1] * 100) / (int32_t)ACC_LSB_PER_G, 100);
         snprintf(row, sizeof(row), "Y%s ", q);
     } else {
         snprintf(row, sizeof(row), "Y --");

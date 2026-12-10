@@ -26,7 +26,7 @@ def _raw18(seq: int, acc=(0, 0, 2048)) -> bytes:
 
 
 def _tel_packet(frames, boot_id=42, batch_seq=7):
-    header = struct.pack("<2sBBIBBB", b"SW", 1, 0x10, boot_id, batch_seq, len(frames), 0)
+    header = struct.pack("<2sBBIHBB", b"SW", 1, 0x10, boot_id, batch_seq, len(frames), 0)
     body = b"".join(struct.pack("<IBI18s", ts, state, csi, _raw18(seq)) for ts, seq, state, csi in frames)
     return header + body
 

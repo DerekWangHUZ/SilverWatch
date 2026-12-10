@@ -32,6 +32,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
+#include <stdlib.h>
+#include <time.h>
+#include <sys/time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -44,6 +47,7 @@
 #include "esp_wifi.h"
 #include "esp_netif.h"
 #include "esp_event.h"
+#include "esp_sntp.h"
 
 #include "lwip/sockets.h"
 #include "lwip/inet.h"
@@ -51,6 +55,7 @@
 #include "dhcpserver/dhcpserver.h"   /* dhcps_lease_t（DHCP 地址池） */
 
 #include "board_pins.h"
+#include "cloud_config.h"
 #include "fall_core.h"
 #include "cloud_uplink.h"
 #include "csi_stub.h"
@@ -257,9 +262,73 @@ static void set_wearable_link_restored(const fall_detector_t *det, uint32_t now_
 /* ==========================================================================
  * SoftAP 初始化
  * ========================================================================== */
+static volatile bool s_sta_connected = false;
+static bool s_sntp_started = false;
+
+static void sntp_sync_cb(struct timeval *tv)
+{
+    (void)tv;
+    cloud_uplink_set_time_synced(true);
+    ESP_LOGI(TAG, "SNTP time synchronized");
+}
+
+static void start_sntp(void)
+{
+    if (s_sntp_started) {
+        return;
+    }
+    s_sntp_started = true;
+    esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+    esp_sntp_setservername(0, SW_NTP_SERVER);
+    esp_sntp_set_time_sync_notification_cb(sntp_sync_cb);
+    esp_sntp_init();
+    ESP_LOGI(TAG, "SNTP started: %s", SW_NTP_SERVER);
+}
+
+static void wifi_event_handler(void *arg, esp_event_base_t base,
+                               int32_t event_id, void *event_data)
+{
+    (void)arg;
+    if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+        esp_wifi_connect();
+    } else if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) {
+        s_sta_connected = true;
+        ESP_LOGI(TAG, "STA connected to %s", SW_WIFI_SSID);
+    } else if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        s_sta_connected = false;
+        cloud_uplink_set_network(false, -127);
+        cloud_uplink_set_time_synced(false);
+        ESP_LOGW(TAG, "STA disconnected, retrying in 5s");
+    } else if (base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
+        int rssi = -50;
+        wifi_ap_record_t ap = { 0 };
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+            rssi = ap.rssi;
+        }
+        cloud_uplink_set_network(true, rssi);
+        ESP_LOGI(TAG, "STA got IP " IPSTR ", rssi=%d", IP2STR(&event->ip_info.ip), rssi);
+        start_sntp();
+    }
+}
+
+static void wifi_reconnect_task(void *arg)
+{
+    (void)arg;
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        if (!s_sta_connected) {
+            esp_wifi_connect();
+        }
+    }
+}
+
 static void wifi_init_softap(void)
 {
     esp_err_t err;
+
+    setenv("TZ", "CST-8", 1);
+    tzset();
 
     err = esp_netif_init();
     if (err != ESP_OK) {
@@ -278,6 +347,11 @@ static void wifi_init_softap(void)
         ESP_LOGE(TAG, "create_default_wifi_ap failed");
         return;
     }
+    esp_netif_t *sta_netif = esp_netif_create_default_wifi_sta();
+    if (sta_netif == NULL) {
+        ESP_LOGE(TAG, "create_default_wifi_sta failed");
+        return;
+    }
 
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&init_cfg);
@@ -286,7 +360,18 @@ static void wifi_init_softap(void)
         return;
     }
 
-    err = esp_wifi_set_mode(WIFI_MODE_AP);
+    err = esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                              wifi_event_handler, NULL, NULL);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "wifi event register failed: %s", esp_err_to_name(err));
+    }
+    err = esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
+                                              wifi_event_handler, NULL, NULL);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "ip event register failed: %s", esp_err_to_name(err));
+    }
+
+    err = esp_wifi_set_mode(WIFI_MODE_APSTA);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "set_mode failed: %s", esp_err_to_name(err));
         return;
@@ -305,6 +390,18 @@ static void wifi_init_softap(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "set_config failed: %s", esp_err_to_name(err));
         return;
+    }
+
+    wifi_config_t sta_cfg = { 0 };
+    strncpy((char *)sta_cfg.sta.ssid, SW_WIFI_SSID,
+            sizeof(sta_cfg.sta.ssid) - 1);
+    strncpy((char *)sta_cfg.sta.password, SW_WIFI_PASSWORD,
+            sizeof(sta_cfg.sta.password) - 1);
+    sta_cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    sta_cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    err = esp_wifi_set_config(WIFI_IF_STA, &sta_cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "STA set_config failed: %s", esp_err_to_name(err));
     }
 
     err = esp_wifi_start();
@@ -359,8 +456,11 @@ static void wifi_init_softap(void)
         }
     }
 
-    ESP_LOGI(TAG, "SoftAP started: ssid=%s channel=%d ip=192.168.4.1",
-             AP_SSID, AP_CHANNEL);
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    xTaskCreate(wifi_reconnect_task, "wifi_reconnect", 3072, NULL, 2, NULL);
+
+    ESP_LOGI(TAG, "SoftAP started: ssid=%s channel=%d ip=192.168.4.1; STA=%s",
+             AP_SSID, AP_CHANNEL, SW_WIFI_SSID);
 }
 
 /* ==========================================================================
@@ -494,6 +594,7 @@ static void udp_pose_task(void *arg)
     uint32_t     last_stats_ms = 0;
     uint16_t     last_mag_x100 = 0;      /* 最近一次合加速度幅值（0.01g） */
     uint16_t     peak_mag_x100 = 0;      /* 本统计窗口内峰值幅值（冲击观测用） */
+    int16_t      last_raw_acc[3] = { 0, 0, 0 };
     uint32_t     last_status_ms = 0;
 #if ENABLE_OLED
     /* 仅 OLED 状态快照需要记住最近序号；模块关闭时不声明，避免未使用告警 */
@@ -571,6 +672,9 @@ static void udp_pose_task(void *arg)
 
             /* 合加速度幅值（0.01g）——快照与统计用，纯整数换算，无浮点 */
             last_mag_x100 = fall_acc_mag_centi_g(frame.acc);
+            last_raw_acc[0] = frame.acc[0];
+            last_raw_acc[1] = frame.acc[1];
+            last_raw_acc[2] = frame.acc[2];
             if (last_mag_x100 > peak_mag_x100) {
                 peak_mag_x100 = last_mag_x100;
             }
@@ -664,7 +768,8 @@ stats_tick:
             last_stats_ms = now_ms;
 #if ENABLE_SD_LOG
             ESP_LOGI(TAG, "STATS packets=%u frames_ok=%u frames_bad=%u "
-                          "state=%s mag=%u.%02ug peak=%u.%02ug sd_drop=%u",
+                          "state=%s mag=%u.%02ug peak=%u.%02ug sd_drop=%u "
+                          "acc=%d,%d,%d",
                      (unsigned)g_packets,
                      (unsigned)g_frames_ok,
                      (unsigned)g_frames_bad,
@@ -673,11 +778,14 @@ stats_tick:
                      (unsigned)(last_mag_x100 % 100u),
                      (unsigned)(peak_mag_x100 / 100u),
                      (unsigned)(peak_mag_x100 % 100u),
-                     (unsigned)sd_log_dropped());
+                     (unsigned)sd_log_dropped(),
+                     (int)last_raw_acc[0], (int)last_raw_acc[1],
+                     (int)last_raw_acc[2]);
             peak_mag_x100 = 0;
 #else
             ESP_LOGI(TAG, "STATS packets=%u frames_ok=%u frames_bad=%u "
-                          "state=%s mag=%u.%02ug peak=%u.%02ug",
+                          "state=%s mag=%u.%02ug peak=%u.%02ug "
+                          "acc=%d,%d,%d",
                      (unsigned)g_packets,
                      (unsigned)g_frames_ok,
                      (unsigned)g_frames_bad,
@@ -685,7 +793,9 @@ stats_tick:
                      (unsigned)(last_mag_x100 / 100u),
                      (unsigned)(last_mag_x100 % 100u),
                      (unsigned)(peak_mag_x100 / 100u),
-                     (unsigned)(peak_mag_x100 % 100u));
+                     (unsigned)(peak_mag_x100 % 100u),
+                     (int)last_raw_acc[0], (int)last_raw_acc[1],
+                     (int)last_raw_acc[2]);
             peak_mag_x100 = 0;
 #endif
         }

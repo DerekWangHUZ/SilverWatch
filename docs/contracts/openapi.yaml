@@ -238,6 +238,48 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}/report:
+    get:
+      tags:
+        - reports
+      summary: Elder Weekly Report
+      operationId: elder_weekly_report_api_v1_elders__elder_id__report_get
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: period
+          in: query
+          required: false
+          schema:
+            const: last_7d
+            type: string
+            default: last_7d
+            title: Period
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeeklyReportOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
   /api/v1/incidents:
     get:
       tags:
@@ -1070,13 +1112,15 @@ components:
           title: Current Edge State
           default: idle
         frames_ok:
-          type: integer
+          anyOf:
+            - type: integer
+            - type: null
           title: Frames Ok
-          default: 0
         frames_bad:
-          type: integer
+          anyOf:
+            - type: integer
+            - type: null
           title: Frames Bad
-          default: 0
         last_boot_id:
           type: integer
           title: Last Boot Id
@@ -1149,13 +1193,15 @@ components:
           title: Current Edge State
           default: idle
         frames_ok:
-          type: integer
+          anyOf:
+            - type: integer
+            - type: null
           title: Frames Ok
-          default: 0
         frames_bad:
-          type: integer
+          anyOf:
+            - type: integer
+            - type: null
           title: Frames Bad
-          default: 0
       type: object
       required:
         - device_id
@@ -1709,6 +1755,97 @@ components:
         - msg
         - type
       title: ValidationError
+    WeeklyReportContent:
+      properties:
+        summary:
+          type: string
+          title: Summary
+        risk_level:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+            - critical
+          title: Risk Level
+        fall_count:
+          type: integer
+          minimum: 0.0
+          title: Fall Count
+        near_miss_count:
+          type: integer
+          minimum: 0.0
+          title: Near Miss Count
+        activity_trend:
+          type: string
+          enum:
+            - up
+            - down
+            - stable
+          title: Activity Trend
+        recommendations:
+          items:
+            type: string
+          type: array
+          title: Recommendations
+        family_summary:
+          type: string
+          title: Family Summary
+        model_meta:
+          additionalProperties: true
+          type: object
+          title: Model Meta
+          default: {}
+      type: object
+      required:
+        - summary
+        - risk_level
+        - fall_count
+        - near_miss_count
+        - activity_trend
+        - recommendations
+        - family_summary
+      title: WeeklyReportContent
+    WeeklyReportOut:
+      properties:
+        report_id:
+          type: string
+          title: Report Id
+        elder_id:
+          type: string
+          title: Elder Id
+        period_key:
+          type: string
+          title: Period Key
+        period_start:
+          type: string
+          title: Period Start
+        period_end:
+          type: string
+          title: Period End
+        status:
+          type: string
+          enum:
+            - pending
+            - ready
+            - fallback
+          title: Status
+        content:
+          $ref: "#/components/schemas/WeeklyReportContent"
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+        - report_id
+        - elder_id
+        - period_key
+        - period_start
+        - period_end
+        - status
+        - content
+        - created_at
+      title: WeeklyReportOut
     WsTicketResponse:
       properties:
         ticket:

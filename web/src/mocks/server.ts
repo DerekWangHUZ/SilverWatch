@@ -276,6 +276,38 @@ function handleMockRequest(path: string, options: RequestInit): Response {
     if (!id) return response({ items: network })
     const person = network.find(p => p.elder_id === id)
     if (!person) return error(404, '档案不存在或未绑定')
+    if (route === 'report') {
+      const elderCases = state.cases.filter(i => i.elder_id === id)
+      const fallCount = elderCases.length
+      const today = new Date()
+      const start = new Date(today.getTime() - 6 * 86400000)
+      const date = (value: Date) => value.toISOString().slice(0, 10)
+      return response({
+        report_id: 'mock-report-' + id,
+        elder_id: id,
+        period_key: `${date(start)}_${date(today)}`,
+        period_start: date(start),
+        period_end: date(today),
+        status: 'fallback',
+        content: {
+          summary: fallCount
+            ? `近 7 天确认跌倒 ${fallCount} 次，活动趋势总体平稳，建议尽快回访核实。`
+            : '近 7 天未记录跌倒或未确认冲击，活动趋势总体平稳。',
+          risk_level: fallCount ? 'medium' : 'low',
+          fall_count: fallCount,
+          near_miss_count: 0,
+          activity_trend: 'stable',
+          recommendations: fallCount
+            ? ['回访近期跌倒工单，确认受伤情况与处置闭环', '检查地面防滑与夜间照明']
+            : ['保持规律作息与每日活动', '继续观察步态和活动变化'],
+          family_summary: fallCount
+            ? '本周记录到跌倒事件，照护人员会逐条回访确认，请保持电话畅通。'
+            : '本周整体平稳，请继续保持日常问候与规律活动。',
+          model_meta: { provider: 'rule_based_fallback', is_fallback: true },
+        },
+        created_at: timestamp(),
+      })
+    }
     if (route !== 'telemetry') return response(person)
     const from = Date.parse(query.get('from') ?? '') || -Infinity
     const to = Date.parse(query.get('to') ?? '') || Infinity
