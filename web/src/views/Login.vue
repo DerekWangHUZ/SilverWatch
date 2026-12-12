@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, ArrowRight, Eye, EyeOff, LockKeyhole, Radio, ShieldCheck, UserRound } from 'lucide-vue-next'
+import { Activity, ArrowRight, Heart, MonitorPlay, Stethoscope, Eye, EyeOff, LockKeyhole, Radio, ShieldCheck, UserRound } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { errorText } from '../api/client'
@@ -42,13 +42,9 @@ function fill(account: string) {
         <div class="login-eyebrow"><span></span> 居家养老跌倒监护平台</div>
         <h1>让每一次异常<br>都能及时得到回应。</h1>
         <p>从穿戴感知到照护处置，实时掌握老人状态与事件进展。</p>
-        <div class="signal-visual" aria-hidden="true">
-          <Activity :size="155" :stroke-width="1.2" />
-          <i></i><i></i><i></i>
+        <div class="login-capabilities">
+          <span><Radio :size="16" /> 实时状态</span><span><ShieldCheck :size="16" /> 事件处置</span><span><Activity :size="16" /> 3D 姿态回放</span>
         </div>
-      </div>
-      <div class="login-capabilities">
-        <span><Radio :size="16" /> 实时状态</span><span><ShieldCheck :size="16" /> 事件处置</span><span><Activity :size="16" /> 3D 姿态回放</span>
       </div>
     </div>
     <div class="login-main">
@@ -66,9 +62,9 @@ function fill(account: string) {
         <button class="btn primary login-submit" :disabled="pending" type="submit">{{ pending ? '正在登录…' : '登录' }} <ArrowRight :size="17" /></button>
         <div v-if="mockMode" class="mock-accounts">
           <span>填入模拟账号</span>
-          <div class="button-row"><button class="btn btn-small" type="button" @click="fill('caregiver_demo')">照护员</button>
-            <button class="btn btn-small" type="button" @click="fill('family_demo')">家属</button>
-            <button class="btn btn-small" type="button" @click="fill('demo')">评委</button></div>
+          <div class="button-row"><button class="btn btn-small" type="button" @click="fill('caregiver_demo')"><Stethoscope :size="16" />照护员</button>
+            <button class="btn btn-small" type="button" @click="fill('family_demo')"><Heart :size="16" />家属</button>
+            <button class="btn btn-small" type="button" @click="fill('demo')"><MonitorPlay :size="16" />评委</button></div>
         </div>
       </form>
     </div>

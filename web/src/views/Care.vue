@@ -47,10 +47,9 @@ const summary = computed(() => [
       <p>集中查看老人状态、设备链路与跌倒告警，跟进每一条处置记录。</p>
       <RouterLink class="btn hero-btn" to="/demo"><MonitorPlay :size="17" /> 打开演示大屏</RouterLink>
     </div>
-    <div class="hero-radar" aria-hidden="true"><i></i><i></i><i></i><div class="radar-icon"><Activity :size="67" :stroke-width="1.5" /></div><b></b><b></b><b></b></div>
   </section>
   <div class="stat-grid">
-    <article v-for="item in summary" :key="item.label" class="panel stat-card">
+    <article v-for="item in summary" :key="item.label" class="panel stat-card" :class="{ 'has-alert': item.icon === BellRing && item.number }">
       <div class="stat-icon" :class="'tone-' + item.tone"><component :is="item.icon" :size="20" /></div>
       <div><p>{{ item.label }}</p><strong>{{ item.number ?? '—' }} <small v-if="item.number != null">{{ item.unit }}</small></strong></div>
     </article>
