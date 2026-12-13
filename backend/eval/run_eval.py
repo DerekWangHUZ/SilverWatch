@@ -206,8 +206,8 @@ async def _eval_incident_track(cases: list[dict], track: str) -> dict:
                     json.dumps(v1_features, ensure_ascii=False),
                     tier="fast",
                 )
-                out = json.loads(raw)
-                if not isinstance(out, dict) or "severity" not in out or "narrative" not in out:
+                out = llm_client.parse_json_object(raw)
+                if "severity" not in out or "narrative" not in out:
                     raise ValueError("v1 输出缺少关键字段")
                 schema_ok += 1
             else:  # v2_full
@@ -216,7 +216,7 @@ async def _eval_incident_track(cases: list[dict], track: str) -> dict:
                     json.dumps({k: v for k, v in features.items() if k != "rag_mode"}, ensure_ascii=False),
                     tier="fast",
                 )
-                parsed = LLMInterpretation.model_validate(json.loads(raw))
+                parsed = LLMInterpretation.model_validate(llm_client.parse_json_object(raw))
                 schema_ok += 1
                 cards_by_id = {c["kb_id"]: c for c in cards}
                 out = parsed.model_dump()

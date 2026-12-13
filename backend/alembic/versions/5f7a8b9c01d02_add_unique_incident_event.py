@@ -24,5 +24,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     with op.batch_alter_table("incidents") as batch_op:
-        batch_op.drop_constraint("uq_incidents_event_id", type_=None)
+        batch_op.drop_constraint("uq_incidents_event_id", type_="unique")
         batch_op.create_index(batch_op.f("ix_incidents_event_id"), ["event_id"], unique=False)

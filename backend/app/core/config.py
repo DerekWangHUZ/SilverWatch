@@ -54,6 +54,7 @@ class Settings(BaseSettings):
 
     # 种子
     seed_password: str = "demo1234"
+    seed_demo: bool | None = None
 
     # 心跳在线 TTL（秒）
     heartbeat_ttl_s: int = 30

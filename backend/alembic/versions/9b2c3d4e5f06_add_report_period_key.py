@@ -22,12 +22,12 @@ def upgrade() -> None:
 
     bind = op.get_bind()
     if bind.dialect.name == "mysql":
-        bind.exec_driver_sql(
+        op.execute(
             "UPDATE reports SET period_key = CONCAT('legacy_', report_id) "
             "WHERE period_key IS NULL OR period_key = ''"
         )
     else:
-        bind.exec_driver_sql(
+        op.execute(
             "UPDATE reports SET period_key = 'legacy_' || report_id "
             "WHERE period_key IS NULL OR period_key = ''"
         )

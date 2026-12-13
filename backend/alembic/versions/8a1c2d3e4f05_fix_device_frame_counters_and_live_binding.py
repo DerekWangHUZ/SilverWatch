@@ -6,7 +6,7 @@ Create Date: 2026-12-08
 """
 from typing import Sequence, Union
 
-from alembic import op
+from alembic import context, op
 import sqlalchemy as sa
 from sqlalchemy import text
 
@@ -42,19 +42,27 @@ def upgrade() -> None:
     if not live_device_id:
         return
 
-    bind.execute(
-        text(
-            "INSERT INTO elders (elder_id, display_name, age, living_mode, created_at) "
-            "SELECT :elder_id, :display_name, :age, :living_mode, CURRENT_TIMESTAMP "
-            "WHERE NOT EXISTS (SELECT 1 FROM elders WHERE elder_id = :elder_id)"
-        ),
-        {
-            "elder_id": "eld_live_01",
-            "display_name": "真机联调档案",
-            "age": 78,
-            "living_mode": "居家独居",
-        },
+    exists = (
+        None
+        if context.is_offline_mode()
+        else bind.execute(
+            text("SELECT 1 FROM elders WHERE elder_id = :elder_id"),
+            {"elder_id": "eld_live_01"},
+        ).first()
     )
+    if exists is None:
+        bind.execute(
+            text(
+                "INSERT INTO elders (elder_id, display_name, age, living_mode, created_at) "
+                "VALUES (:elder_id, :display_name, :age, :living_mode, CURRENT_TIMESTAMP)"
+            ),
+            {
+                "elder_id": "eld_live_01",
+                "display_name": "真机联调档案",
+                "age": 78,
+                "living_mode": "居家独居",
+            },
+        )
     bind.execute(
         text(
             "UPDATE devices SET elder_id = :elder_id "

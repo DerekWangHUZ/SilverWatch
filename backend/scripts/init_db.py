@@ -23,7 +23,7 @@ _LIVE_DEVICE_ID_PATTERN = r"^bs-[0-9a-f]{6}$"
 
 async def main() -> None:
     s = get_settings()
-    seed_demo = s.env.lower() != "prod"
+    seed_demo = s.seed_demo if s.seed_demo is not None else (s.env.lower() != "prod")
     init_engine(s.database_url)
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

@@ -8,12 +8,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlparse
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, BadRequestError
 
 from app.core.config import get_settings
 
@@ -67,6 +69,68 @@ def get_client(tier: RouteTier = "fast") -> tuple[AsyncOpenAI, ResolvedRoute]:
     return AsyncOpenAI(api_key=route.api_key, base_url=route.base_url), route
 
 
+_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+
+
+def parse_json_object(raw: str) -> dict:
+    """从模型文本中提取并解析单个 JSON 对象，兼容思考标签与 Markdown 围栏。"""
+    cleaned = _THINK_RE.sub("", raw or "").strip()
+    if not cleaned:
+        raise ValueError("模型返回为空")
+    candidates = [cleaned]
+    fence_match = _FENCE_RE.search(cleaned)
+    if fence_match:
+        candidates.append(fence_match.group(1).strip())
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        candidates.append(cleaned[first_brace : last_brace + 1].strip())
+
+    last_err: Exception | None = None
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError as exc:
+            last_err = exc
+            continue
+        if not isinstance(parsed, dict):
+            raise ValueError("模型输出不是 JSON 对象")
+        return parsed
+    raise ValueError(f"模型输出无法解析为 JSON 对象: {last_err}")
+
+
+async def _create_completion(
+    client: AsyncOpenAI,
+    route: ResolvedRoute,
+    messages: list[dict[str, str]],
+    *,
+    json_mode: bool,
+    temperature: float,
+) -> str:
+    kwargs: dict = {
+        "model": route.model,
+        "messages": messages,
+        "temperature": temperature,
+    }
+    if json_mode:
+        kwargs["response_format"] = {"type": "json_object"}
+    try:
+        resp = await asyncio.wait_for(
+            client.chat.completions.create(**kwargs),
+            timeout=route.timeout_s,
+        )
+    except BadRequestError:
+        if not json_mode:
+            raise
+        kwargs.pop("response_format", None)
+        resp = await asyncio.wait_for(
+            client.chat.completions.create(**kwargs),
+            timeout=route.timeout_s,
+        )
+    return resp.choices[0].message.content or ""
+
+
 async def chat_json(
     system_prompt: str,
     user_prompt: str,
@@ -76,19 +140,16 @@ async def chat_json(
 ) -> str:
     """请求模型输出 JSON 文本；超时/异常由调用方捕获并降级。"""
     client, route = get_client(tier)
-    resp = await asyncio.wait_for(
-        client.chat.completions.create(
-            model=route.model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            response_format={"type": "json_object"},
-            temperature=temperature,
-        ),
-        timeout=route.timeout_s,
+    return await _create_completion(
+        client,
+        route,
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        json_mode=True,
+        temperature=temperature,
     )
-    return resp.choices[0].message.content or ""
 
 
 async def chat_messages(
@@ -100,18 +161,13 @@ async def chat_messages(
 ) -> str:
     """多轮消息对话接口，供 AI 照护副驾驶使用。"""
     client, route = get_client(tier)
-    kwargs: dict = {
-        "model": route.model,
-        "messages": messages,
-        "temperature": temperature,
-    }
-    if json_mode:
-        kwargs["response_format"] = {"type": "json_object"}
-    resp = await asyncio.wait_for(
-        client.chat.completions.create(**kwargs),
-        timeout=route.timeout_s,
+    return await _create_completion(
+        client,
+        route,
+        messages,
+        json_mode=json_mode,
+        temperature=temperature,
     )
-    return resp.choices[0].message.content or ""
 
 
 async def embed_texts(texts: list[str]) -> list[list[float]] | None:

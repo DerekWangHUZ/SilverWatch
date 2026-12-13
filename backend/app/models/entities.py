@@ -27,7 +27,7 @@ from app.db.base import Base
 
 
 def utcnow() -> datetime:
-    return datetime.now(tz=timezone.utc)
+    return datetime.now(tz=timezone.utc).replace(tzinfo=None)
 
 
 class User(Base):

@@ -202,10 +202,18 @@ async def build_weekly_features(
             observed_s = max(60.0, (last_ts - first_ts).total_seconds() + 0.1)
             # 基站按 200ms 批量上传，直接用“点数 × 0.1s”会把批量间隔算成离线。
             # 改用 10 秒时隙覆盖率：只要一个时隙内有任意采样，就视为在线。
-            ts_epoch = (func.strftime("%s", TelemetryPoint.ts) if session.bind is not None
-                        and session.bind.dialect.name == "sqlite"
-                        else func.extract("epoch", TelemetryPoint.ts))
-            slot = (ts_epoch.cast(Integer) / 10).cast(Integer)
+            dialect_name = ""
+            try:
+                dialect_name = session.get_bind().dialect.name
+            except Exception:  # noqa: BLE001
+                dialect_name = ""
+            if dialect_name == "sqlite":
+                ts_epoch = func.strftime("%s", TelemetryPoint.ts)
+            elif dialect_name == "mysql":
+                ts_epoch = func.unix_timestamp(TelemetryPoint.ts)
+            else:
+                ts_epoch = func.extract("epoch", TelemetryPoint.ts)
+            slot = func.floor(ts_epoch / 10)
             slots = (await session.execute(
                 select(func.count(func.distinct(slot))).where(
                     TelemetryPoint.device_id.in_(device_ids),
@@ -441,7 +449,7 @@ async def _generate_content(features: dict, allow_llm: bool) -> tuple[str, dict]
                 json.dumps(llm_features, ensure_ascii=False),
                 tier="reasoning",
             )
-            parsed = WeeklyLLMOutput.model_validate(json.loads(content))
+            parsed = WeeklyLLMOutput.model_validate(llm_client.parse_json_object(content))
             route = llm_client.resolve_route("reasoning")
             cards_by_id = {c["kb_id"]: c for c in features.get("knowledge_cards", [])}
             citations = [

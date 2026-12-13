@@ -7,7 +7,7 @@
 """
 import json
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +32,13 @@ from app.services.incident_state import edge_status_from_clear_reason
 logger = logging.getLogger(__name__)
 
 AI_TASK_QUEUE = "sw:events"
+
+
+def _to_local_naive(dt: datetime) -> datetime:
+    """将业务时刻统一转换为无时区的北京时间墙钟，兼容 SQLite/MySQL DateTime 列。"""
+    if dt.tzinfo is None:
+        return dt
+    return dt.astimezone(TZ_CN).replace(tzinfo=None)
 
 
 def _topics_for(device: Device) -> list[str]:
@@ -120,7 +127,7 @@ async def ingest_events(
             duplicates.append(body.event_id)
             continue
 
-        occurred = parse_iso(env.occurred_at)
+        occurred = _to_local_naive(parse_iso(env.occurred_at))
         event = EdgeEvent(
             event_id=body.event_id,
             device_id=env.device_id,
@@ -289,11 +296,11 @@ async def _find_incident_for_clear(
 async def ingest_telemetry(
     session: AsyncSession, device: Device, env: TelemetryEnvelope
 ) -> None:
-    base = parse_iso(env.occurred_at)
+    base = _to_local_naive(parse_iso(env.occurred_at))
     points_out = []
     for p in env.body.points:
         ts = base + timedelta(milliseconds=p.offset_ms)
-        ts_iso = ts.isoformat(timespec="milliseconds")
+        ts_iso = ts.replace(tzinfo=TZ_CN).isoformat(timespec="milliseconds")
         session.add(TelemetryPoint(
             device_id=device.device_id,
             ts=ts,

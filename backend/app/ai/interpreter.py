@@ -243,7 +243,7 @@ async def _generate(features: dict) -> dict:
             json.dumps(llm_payload, ensure_ascii=False),
             tier="fast",
         )
-        parsed = LLMInterpretation.model_validate(json.loads(content))
+        parsed = LLMInterpretation.model_validate(llm_client.parse_json_object(content))
         latency_ms = int((time.perf_counter() - started) * 1000)
         route = llm_client.resolve_route("fast")
 

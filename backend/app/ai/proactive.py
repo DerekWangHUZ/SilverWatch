@@ -371,7 +371,7 @@ async def evaluate_elder_risk(
                 json.dumps(llm_in, ensure_ascii=False),
                 tier="reasoning",
             )
-            parsed = ProactiveLLMOutput.model_validate(json.loads(raw))
+            parsed = ProactiveLLMOutput.model_validate(llm_client.parse_json_object(raw))
             route = llm_client.resolve_route("reasoning")
             cards_by_id = {c["kb_id"]: c for c in cards}
             citations = [

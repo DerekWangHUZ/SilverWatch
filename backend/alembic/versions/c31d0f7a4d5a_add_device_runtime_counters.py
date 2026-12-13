@@ -6,7 +6,7 @@ Create Date: 2026-12-06 20:00:00.000000
 """
 from typing import Sequence, Union
 
-from alembic import op
+from alembic import context, op
 from sqlalchemy import inspect
 import sqlalchemy as sa
 
@@ -19,7 +19,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    existing = {column["name"] for column in inspect(bind).get_columns("devices")}
+    existing = (
+        set()
+        if context.is_offline_mode()
+        else {column["name"] for column in inspect(bind).get_columns("devices")}
+    )
     columns = {
         "frames_ok": sa.Column("frames_ok", sa.Integer(), nullable=False, server_default="0"),
         "frames_bad": sa.Column("frames_bad", sa.Integer(), nullable=False, server_default="0"),
@@ -35,7 +39,11 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
-    existing = {column["name"] for column in inspect(bind).get_columns("devices")}
+    existing = (
+        {"frames_ok", "frames_bad", "last_heartbeat_device_ms"}
+        if context.is_offline_mode()
+        else {column["name"] for column in inspect(bind).get_columns("devices")}
+    )
     with op.batch_alter_table("devices") as batch_op:
         for name in ("last_heartbeat_device_ms", "frames_bad", "frames_ok"):
             if name in existing:
