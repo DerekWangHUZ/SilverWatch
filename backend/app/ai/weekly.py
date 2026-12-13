@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 PROMPT_VERSION = "v2"
 PROMPT_PATH = Path(__file__).parent / "prompts" / PROMPT_VERSION / "weekly_system.md"
 PERIOD_DAYS = 7
-REPORT_WAIT_S = 16.0
+REPORT_WAIT_S = 45.0
 SCHEDULER_INTERVAL_S = 3600
 
 

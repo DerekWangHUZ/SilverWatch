@@ -264,6 +264,27 @@ static void set_wearable_link_restored(const fall_detector_t *det, uint32_t now_
  * ========================================================================== */
 static volatile bool s_sta_connected = false;
 static bool s_sntp_started = false;
+static uint8_t s_sta_slot = 0;
+static volatile uint8_t s_sta_fail_count = 0;
+
+static void apply_sta_credentials(uint8_t slot)
+{
+    const char *ssid = (slot == 1 && SW_WIFI_SSID_BACKUP[0] != '\0')
+        ? SW_WIFI_SSID_BACKUP
+        : SW_WIFI_SSID;
+    const char *pass = (slot == 1 && SW_WIFI_SSID_BACKUP[0] != '\0')
+        ? SW_WIFI_PASSWORD_BACKUP
+        : SW_WIFI_PASSWORD;
+    wifi_config_t sta_cfg = { 0 };
+    strncpy((char *)sta_cfg.sta.ssid, ssid, sizeof(sta_cfg.sta.ssid) - 1);
+    strncpy((char *)sta_cfg.sta.password, pass, sizeof(sta_cfg.sta.password) - 1);
+    sta_cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    sta_cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &sta_cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "STA set_config failed (slot=%u): %s", slot, esp_err_to_name(err));
+    }
+}
 
 static void sntp_sync_cb(struct timeval *tv)
 {
@@ -293,12 +314,16 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) {
         s_sta_connected = true;
-        ESP_LOGI(TAG, "STA connected to %s", SW_WIFI_SSID);
+        s_sta_fail_count = 0;
+        ESP_LOGI(TAG, "STA connected (slot=%u)", s_sta_slot);
     } else if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         s_sta_connected = false;
+        if (s_sta_fail_count < 255) {
+            s_sta_fail_count++;
+        }
         cloud_uplink_set_network(false, -127);
         cloud_uplink_set_time_synced(false);
-        ESP_LOGW(TAG, "STA disconnected, retrying in 5s");
+        ESP_LOGW(TAG, "STA disconnected (fails=%u), retrying in 5s", s_sta_fail_count);
     } else if (base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
         int rssi = -50;
@@ -318,6 +343,12 @@ static void wifi_reconnect_task(void *arg)
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(5000));
         if (!s_sta_connected) {
+            if (SW_WIFI_SSID_BACKUP[0] != '\0' && s_sta_fail_count >= 2) {
+                s_sta_slot ^= 1;
+                s_sta_fail_count = 0;
+                apply_sta_credentials(s_sta_slot);
+                ESP_LOGI(TAG, "STA failover to slot=%u", s_sta_slot);
+            }
             esp_wifi_connect();
         }
     }
@@ -392,17 +423,7 @@ static void wifi_init_softap(void)
         return;
     }
 
-    wifi_config_t sta_cfg = { 0 };
-    strncpy((char *)sta_cfg.sta.ssid, SW_WIFI_SSID,
-            sizeof(sta_cfg.sta.ssid) - 1);
-    strncpy((char *)sta_cfg.sta.password, SW_WIFI_PASSWORD,
-            sizeof(sta_cfg.sta.password) - 1);
-    sta_cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-    sta_cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
-    err = esp_wifi_set_config(WIFI_IF_STA, &sta_cfg);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "STA set_config failed: %s", esp_err_to_name(err));
-    }
+    apply_sta_credentials(0);
 
     err = esp_wifi_start();
     if (err != ESP_OK) {

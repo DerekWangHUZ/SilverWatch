@@ -27,6 +27,14 @@
 #define SW_WIFI_PASSWORD ""
 #endif
 
+#ifndef SW_WIFI_SSID_BACKUP
+#define SW_WIFI_SSID_BACKUP ""
+#endif
+
+#ifndef SW_WIFI_PASSWORD_BACKUP
+#define SW_WIFI_PASSWORD_BACKUP ""
+#endif
+
 #ifndef SW_CLOUD_BASE_URL
 #define SW_CLOUD_BASE_URL "https://sw.113527.xyz"
 #endif
