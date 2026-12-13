@@ -40,8 +40,34 @@ DEVICE_TOKENS = {
 async def seed_data() -> None:
     async with session_scope() as session:
         # 老人档案（先提交：devices.elder_id 外键依赖）
-        session.add(Elder(elder_id="eld_demo_01", display_name="张奶奶（演示档案）", age=78, living_mode="居家独居"))
-        session.add(Elder(elder_id="eld_demo_02", display_name="李爷爷（演示档案）", age=75, living_mode="居家独居"))
+        session.add(Elder(
+            elder_id="eld_demo_01",
+            display_name="张奶奶（演示档案）",
+            age=78,
+            living_mode="居家独居",
+            health_profile={
+                "chronic_conditions": ["骨质疏松", "高血压"],
+                "mobility_aid": "单手拐杖",
+                "fall_history_90d": 1,
+                "home_hazards": ["夜间走廊无感应灯", "卫生间无扶手"],
+                "care_notes": "服用降压药，晨起及夜间起夜易头晕",
+                "emergency_contact_hint": "子女同城约 20 分钟可达",
+            },
+        ))
+        session.add(Elder(
+            elder_id="eld_demo_02",
+            display_name="李爷爷（演示档案）",
+            age=75,
+            living_mode="居家独居",
+            health_profile={
+                "chronic_conditions": ["体位性低血压", "轻度步态迟缓"],
+                "mobility_aid": "无",
+                "fall_history_90d": 0,
+                "home_hazards": ["卧室门槛偏高", "浴室地面易湿滑"],
+                "care_notes": "起身过快易眼前发黑",
+                "emergency_contact_hint": "社区网格员 10 分钟内可上门",
+            },
+        ))
         await session.flush()
 
         for device_id, token in DEVICE_TOKENS.items():

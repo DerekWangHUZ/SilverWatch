@@ -68,6 +68,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/elders/{elder_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Elder Profile
+         * @description 更新老人健康与居家环境画像（仅 caregiver；强制隐私黑名单扫描）。
+         */
+        patch: operations["update_elder_profile_api_v1_elders__elder_id__profile_patch"];
+        trace?: never;
+    };
+    "/api/v1/knowledge/{kb_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Knowledge Detail
+         * @description 查询适老护理知识库单条循证指南全文。
+         */
+        get: operations["knowledge_detail_api_v1_knowledge__kb_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices": {
         parameters: {
             query?: never;
@@ -415,6 +455,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/elders/{elder_id}/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Elder Risk */
+        get: operations["get_elder_risk_api_v1_elders__elder_id__risk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/elders/{elder_id}/risk/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate Elder Risk Endpoint */
+        post: operations["evaluate_elder_risk_endpoint_api_v1_elders__elder_id__risk_evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Risk Alerts */
+        get: operations["list_risk_alerts_api_v1_risk_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk-alerts/{alert_id}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ack Risk Alert */
+        post: operations["ack_risk_alert_api_v1_risk_alerts__alert_id__ack_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demo/precursor-seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seed Demo Precursor
+         * @description 非生产环境下，为演示老人注入 7 日基线 + 近 24h 前兆异常并触发评估。
+         */
+        post: operations["seed_demo_precursor_api_v1_demo_precursor_seed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/elders/{elder_id}/copilot/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Copilot History */
+        get: operations["copilot_history_api_v1_elders__elder_id__copilot_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/elders/{elder_id}/copilot/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copilot Chat */
+        post: operations["copilot_chat_api_v1_elders__elder_id__copilot_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/elders/{elder_id}/copilot/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copilot Draft */
+        post: operations["copilot_draft_api_v1_elders__elder_id__copilot_draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ws/ticket": {
         parameters: {
             query?: never;
@@ -488,6 +667,96 @@ export interface components {
             /** Edge Status */
             edge_status: string;
             action_record: components["schemas"]["ActionRecordOut"];
+        };
+        /** CopilotChatRequest */
+        CopilotChatRequest: {
+            /** Question */
+            question: string;
+            /** Incident Id */
+            incident_id?: string | null;
+        };
+        /** CopilotChatResponse */
+        CopilotChatResponse: {
+            /** Message Id */
+            message_id: string;
+            /** Elder Id */
+            elder_id: string;
+            /** Incident Id */
+            incident_id?: string | null;
+            /** Answer */
+            answer: string;
+            /** Evidence Points */
+            evidence_points?: string[];
+            /** Knowledge Citations */
+            knowledge_citations?: components["schemas"]["KnowledgeCitation"][];
+            /** Suggested Followups */
+            suggested_followups?: string[];
+            /** Model Meta */
+            model_meta?: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at: string;
+        };
+        /** CopilotDraftRequest */
+        CopilotDraftRequest: {
+            /**
+             * Draft Type
+             * @enum {string}
+             */
+            draft_type: "callback_script" | "care_note" | "shift_handover" | "family_checklist";
+            /** Incident Id */
+            incident_id?: string | null;
+        };
+        /** CopilotDraftResponse */
+        CopilotDraftResponse: {
+            /** Draft Type */
+            draft_type: string;
+            /** Title */
+            title: string;
+            /** Content */
+            content: string;
+            /** Checklist */
+            checklist?: string[];
+            /** Knowledge Citations */
+            knowledge_citations?: components["schemas"]["KnowledgeCitation"][];
+            /** Model Meta */
+            model_meta?: {
+                [key: string]: unknown;
+            };
+        };
+        /** CopilotHistoryItem */
+        CopilotHistoryItem: {
+            /** Message Id */
+            message_id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Content */
+            content: string;
+            /** Evidence Points */
+            evidence_points?: string[];
+            /** Knowledge Citations */
+            knowledge_citations?: components["schemas"]["KnowledgeCitation"][];
+            /** Suggested Followups */
+            suggested_followups?: string[];
+            /** Model Meta */
+            model_meta?: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at: string;
+        };
+        /** CopilotHistoryResponse */
+        CopilotHistoryResponse: {
+            /** Elder Id */
+            elder_id: string;
+            /** Incident Id */
+            incident_id?: string | null;
+            /** Items */
+            items: components["schemas"]["CopilotHistoryItem"][];
         };
         /** DemoRunOut */
         DemoRunOut: {
@@ -683,6 +952,34 @@ export interface components {
             active_incident_id?: string | null;
             /** Last Seen At */
             last_seen_at?: string | null;
+            health_profile?: components["schemas"]["ElderHealthProfile"];
+        };
+        /** ElderHealthProfile */
+        ElderHealthProfile: {
+            /** Chronic Conditions */
+            chronic_conditions?: string[];
+            /**
+             * Mobility Aid
+             * @default 无
+             */
+            mobility_aid: string;
+            /**
+             * Fall History 90D
+             * @default 0
+             */
+            fall_history_90d: number;
+            /** Home Hazards */
+            home_hazards?: string[];
+            /**
+             * Care Notes
+             * @default
+             */
+            care_notes: string;
+            /**
+             * Emergency Contact Hint
+             * @default
+             */
+            emergency_contact_hint: string;
         };
         /** ElderListResponse */
         ElderListResponse: {
@@ -777,6 +1074,17 @@ export interface components {
             model_meta: {
                 [key: string]: unknown;
             };
+            motion_semantics?: components["schemas"]["MotionSemanticsOut"] | null;
+            /**
+             * Knowledge Citations
+             * @default []
+             */
+            knowledge_citations: components["schemas"]["KnowledgeCitation"][];
+            /**
+             * Reasoning Steps
+             * @default []
+             */
+            reasoning_steps: string[];
         };
         /** InterpretationSummary */
         InterpretationSummary: {
@@ -792,12 +1100,136 @@ export interface components {
              */
             is_fallback: boolean;
         };
+        /** KnowledgeCardOut */
+        KnowledgeCardOut: {
+            /** Kb Id */
+            kb_id: string;
+            /** Title */
+            title: string;
+            /** Category */
+            category: string;
+            /** Source */
+            source: string;
+            /** Tags */
+            tags?: string[];
+            /** Summary */
+            summary: string;
+        };
+        /** KnowledgeCitation */
+        KnowledgeCitation: {
+            /** Kb Id */
+            kb_id: string;
+            /** Title */
+            title: string;
+            /** Category */
+            category: string;
+            /** Source */
+            source: string;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Username */
             username: string;
             /** Password */
             password: string;
+        };
+        /** MotionPhase */
+        MotionPhase: {
+            /** Phase Id */
+            phase_id: string;
+            /** Label */
+            label: string;
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+            /** Anchor Ms */
+            anchor_ms: number;
+            /** Summary */
+            summary: string;
+        };
+        /** MotionSemanticsOut */
+        MotionSemanticsOut: {
+            /**
+             * Available
+             * @default false
+             */
+            available: boolean;
+            /**
+             * Rate Hz
+             * @default 50
+             */
+            rate_hz: number;
+            /**
+             * Sample Count
+             * @default 0
+             */
+            sample_count: number;
+            /**
+             * Pre Activity
+             * @default unknown
+             */
+            pre_activity: string;
+            /**
+             * Pre Walk Ratio
+             * @default 0
+             */
+            pre_walk_ratio: number;
+            /**
+             * Pre Avg Gyro Dps
+             * @default 0
+             */
+            pre_avg_gyro_dps: number;
+            /**
+             * Primary Peak G
+             * @default 0
+             */
+            primary_peak_g: number;
+            /**
+             * Peak Gyro Dps
+             * @default 0
+             */
+            peak_gyro_dps: number;
+            /**
+             * Impulse Duration Ms
+             * @default 0
+             */
+            impulse_duration_ms: number;
+            /**
+             * Secondary Impact Detected
+             * @default false
+             */
+            secondary_impact_detected: boolean;
+            /** Secondary Impact G */
+            secondary_impact_g?: number | null;
+            /** Secondary Impact Ms */
+            secondary_impact_ms?: number | null;
+            /** Posture Change Deg */
+            posture_change_deg?: number | null;
+            /**
+             * Posture Shift Label
+             * @default unknown
+             */
+            posture_shift_label: string;
+            /**
+             * Confirm Twitch Count
+             * @default 0
+             */
+            confirm_twitch_count: number;
+            /**
+             * Struggle Attempt Count
+             * @default 0
+             */
+            struggle_attempt_count: number;
+            /**
+             * Post Confirm Recovery
+             * @default false
+             */
+            post_confirm_recovery: boolean;
+            /** Final Posture Delta Deg */
+            final_posture_delta_deg?: number | null;
+            /** Phases */
+            phases?: components["schemas"]["MotionPhase"][];
         };
         /** NotificationListResponse */
         NotificationListResponse: {
@@ -820,6 +1252,97 @@ export interface components {
             read_at?: string | null;
             /** Created At */
             created_at: string;
+        };
+        /** PrecursorSeedResponse */
+        PrecursorSeedResponse: {
+            /** Elder Id */
+            elder_id: string;
+            /** Device Id */
+            device_id: string;
+            /** Telemetry Points Added */
+            telemetry_points_added: number;
+            /** Near Miss Events Added */
+            near_miss_events_added: number;
+            alert: components["schemas"]["ProactiveAlertOut"];
+        };
+        /** ProactiveAlertOut */
+        ProactiveAlertOut: {
+            /** Alert Id */
+            alert_id: string;
+            /** Elder Id */
+            elder_id: string;
+            /** Risk Score */
+            risk_score: number;
+            /**
+             * Risk Level
+             * @enum {string}
+             */
+            risk_level: "low" | "elevated" | "high";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "acknowledged" | "dismissed";
+            /**
+             * Window Mode
+             * @default rolling_7d
+             */
+            window_mode: string;
+            /** Signals */
+            signals?: components["schemas"]["ProactiveSignal"][];
+            /** Summary */
+            summary: string;
+            /** Recommendations */
+            recommendations?: string[];
+            /**
+             * Family Tip
+             * @default
+             */
+            family_tip: string;
+            /** Knowledge Citations */
+            knowledge_citations?: components["schemas"]["KnowledgeCitation"][];
+            /** Metrics */
+            metrics?: {
+                [key: string]: unknown;
+            };
+            /** Model Meta */
+            model_meta?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Ack By
+             * @default
+             */
+            ack_by: string;
+            /**
+             * Ack Note
+             * @default
+             */
+            ack_note: string;
+            /** Ack At */
+            ack_at?: string | null;
+            /** Created At */
+            created_at: string;
+        };
+        /** ProactiveSignal */
+        ProactiveSignal: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "low" | "medium" | "high";
+            /** Baseline Value */
+            baseline_value: string;
+            /** Recent Value */
+            recent_value: string;
+            /** Delta Label */
+            delta_label: string;
+            /** Detail */
+            detail: string;
         };
         /** RecommendedAction */
         RecommendedAction: {
@@ -848,6 +1371,25 @@ export interface components {
             code: string;
             /** Reason */
             reason: string;
+        };
+        /** RiskAckRequest */
+        RiskAckRequest: {
+            /**
+             * Action
+             * @default acknowledge
+             * @enum {string}
+             */
+            action: "acknowledge" | "dismiss";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** RiskAlertListResponse */
+        RiskAlertListResponse: {
+            /** Items */
+            items: components["schemas"]["ProactiveAlertOut"][];
         };
         /** TelemetryPointOut */
         TelemetryPointOut: {
@@ -973,6 +1515,18 @@ export interface components {
             model_meta: {
                 [key: string]: unknown;
             };
+            /**
+             * Precursor Findings
+             * @default []
+             */
+            precursor_findings: string[];
+            /**
+             * Knowledge Citations
+             * @default []
+             */
+            knowledge_citations: components["schemas"]["KnowledgeCitation"][];
+            /** Proactive Risk Score */
+            proactive_risk_score?: number | null;
         };
         /** WeeklyReportOut */
         WeeklyReportOut: {
@@ -1142,6 +1696,76 @@ export interface operations {
             };
         };
     };
+    update_elder_profile_api_v1_elders__elder_id__profile_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                elder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ElderHealthProfile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElderHealthProfile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    knowledge_detail_api_v1_knowledge__kb_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                kb_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeCardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_devices_api_v1_devices_get: {
         parameters: {
             query?: never;
@@ -1247,6 +1871,7 @@ export interface operations {
         parameters: {
             query?: {
                 period?: "last_7d";
+                refresh?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -1824,6 +2449,287 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_elder_risk_api_v1_elders__elder_id__risk_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                elder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProactiveAlertOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluate_elder_risk_endpoint_api_v1_elders__elder_id__risk_evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                elder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProactiveAlertOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_risk_alerts_api_v1_risk_alerts_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                elder_id?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskAlertListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ack_risk_alert_api_v1_risk_alerts__alert_id__ack_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskAckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProactiveAlertOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    seed_demo_precursor_api_v1_demo_precursor_seed_post: {
+        parameters: {
+            query?: {
+                elder_id?: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrecursorSeedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    copilot_history_api_v1_elders__elder_id__copilot_history_get: {
+        parameters: {
+            query?: {
+                incident_id?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                elder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotHistoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    copilot_chat_api_v1_elders__elder_id__copilot_chat_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                elder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopilotChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotChatResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    copilot_draft_api_v1_elders__elder_id__copilot_draft_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                elder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopilotDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotDraftResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

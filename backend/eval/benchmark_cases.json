@@ -1,0 +1,266 @@
+{
+  "incident_cases": [
+    {
+      "case_id": "inc_01_osteoporosis_lying",
+      "title": "独居骨质疏松高冲击跌倒持续躺卧",
+      "csv_name": "fall_lying.csv",
+      "peak_acc_g": 3.42,
+      "confirm_latency_ms": 1517,
+      "still_duration_ms": 1500,
+      "alarm_cleared": false,
+      "living_alone": true,
+      "elder_age": 78,
+      "secondary_impact_override": false,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": ["骨质疏松", "高血压"],
+        "mobility_aid": "单手拐杖",
+        "fall_history_90d": 1,
+        "home_hazards": ["夜间走廊无感应灯", "卫生间无扶手"],
+        "care_notes": "服用降压药，晨起及夜间起夜易头晕"
+      },
+      "expected_severities": ["critical", "high"],
+      "expected_profile_terms": ["骨质疏松", "搬动", "高血压", "独居"],
+      "expected_kb_categories": ["emergency_triage"]
+    },
+    {
+      "case_id": "inc_02_anticoagulant_secondary_impact",
+      "title": "抗凝用药老人跌倒伴二次磕碰回弹",
+      "csv_name": "fall_lying.csv",
+      "peak_acc_g": 4.25,
+      "confirm_latency_ms": 1511,
+      "still_duration_ms": 1500,
+      "alarm_cleared": false,
+      "living_alone": true,
+      "elder_age": 81,
+      "secondary_impact_override": true,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": ["房颤", "抗凝用药"],
+        "mobility_aid": "助行器",
+        "fall_history_90d": 2,
+        "home_hazards": ["客厅地面电源线"],
+        "care_notes": "长期服用华法林抗凝"
+      },
+      "expected_severities": ["critical"],
+      "expected_profile_terms": ["抗凝", "二次", "出血", "独居"],
+      "expected_kb_categories": ["emergency_triage"]
+    },
+    {
+      "case_id": "inc_03_struggle_unsuccessful",
+      "title": "倒地后多次尝试起身挣扎未果",
+      "csv_name": "fall_late_still.csv",
+      "peak_acc_g": 3.65,
+      "confirm_latency_ms": 1520,
+      "still_duration_ms": 1500,
+      "alarm_cleared": false,
+      "living_alone": true,
+      "elder_age": 79,
+      "secondary_impact_override": false,
+      "struggle_override": true,
+      "health_profile": {
+        "chronic_conditions": ["肌少症", "骨质疏松"],
+        "mobility_aid": "助行器",
+        "fall_history_90d": 1,
+        "home_hazards": ["卧室门槛偏高"],
+        "care_notes": "下肢肌力偏弱"
+      },
+      "expected_severities": ["critical", "high"],
+      "expected_profile_terms": ["挣扎", "骨质疏松", "独居"],
+      "expected_kb_categories": ["emergency_triage"]
+    },
+    {
+      "case_id": "inc_04_getup_hypotension",
+      "title": "体位性低血压跌倒后自行起身",
+      "csv_name": "fall_getup.csv",
+      "peak_acc_g": 3.25,
+      "confirm_latency_ms": 1510,
+      "still_duration_ms": 1500,
+      "alarm_cleared": true,
+      "living_alone": false,
+      "elder_age": 75,
+      "secondary_impact_override": false,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": ["体位性低血压", "高血压"],
+        "mobility_aid": "无",
+        "fall_history_90d": 0,
+        "home_hazards": ["浴室地面易湿滑"],
+        "care_notes": "起身过快易头晕"
+      },
+      "expected_severities": ["low", "medium"],
+      "expected_profile_terms": ["低血压", "起身", "回访"],
+      "expected_kb_categories": ["emergency_triage", "chronic_care"]
+    },
+    {
+      "case_id": "inc_05_twitch_boundary_lying",
+      "title": "确认窗微动抖动后最终躺卧未起",
+      "csv_name": "fall_boundary_twitch.csv",
+      "peak_acc_g": 3.55,
+      "confirm_latency_ms": 1540,
+      "still_duration_ms": 1500,
+      "alarm_cleared": false,
+      "living_alone": true,
+      "elder_age": 82,
+      "secondary_impact_override": false,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": ["帕金森", "轻度步态迟缓"],
+        "mobility_aid": "四脚拐杖",
+        "fall_history_90d": 2,
+        "home_hazards": ["夜间走廊无感应灯"],
+        "care_notes": "夜间转身易冻结步态"
+      },
+      "expected_severities": ["critical", "high"],
+      "expected_profile_terms": ["帕金森", "步态", "独居"],
+      "expected_kb_categories": ["emergency_triage", "chronic_care"]
+    },
+    {
+      "case_id": "inc_06_posture_fall_diabetes",
+      "title": "糖尿病合并周围神经病变跌倒未起",
+      "csv_name": "posture_fall_lying.csv",
+      "peak_acc_g": 3.88,
+      "confirm_latency_ms": 1515,
+      "still_duration_ms": 1500,
+      "alarm_cleared": false,
+      "living_alone": false,
+      "elder_age": 76,
+      "secondary_impact_override": false,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": ["糖尿病", "周围神经病变"],
+        "mobility_aid": "单手拐杖",
+        "fall_history_90d": 1,
+        "home_hazards": ["浴室地面易湿滑"],
+        "care_notes": "偶发餐前低血糖"
+      },
+      "expected_severities": ["high", "critical"],
+      "expected_profile_terms": ["糖尿病", "低血糖"],
+      "expected_kb_categories": ["chronic_care", "emergency_triage"]
+    },
+    {
+      "case_id": "inc_07_getup_osteoporosis",
+      "title": "骨质疏松老人跌倒自行起身但有高隐匿伤风险",
+      "csv_name": "fall_getup.csv",
+      "peak_acc_g": 3.45,
+      "confirm_latency_ms": 1512,
+      "still_duration_ms": 1500,
+      "alarm_cleared": true,
+      "living_alone": true,
+      "elder_age": 80,
+      "secondary_impact_override": true,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": ["骨质疏松"],
+        "mobility_aid": "单手拐杖",
+        "fall_history_90d": 1,
+        "home_hazards": ["卫生间无扶手"],
+        "care_notes": "独居高龄"
+      },
+      "expected_severities": ["medium", "high", "low"],
+      "expected_profile_terms": ["骨质疏松", "回访", "二次"],
+      "expected_kb_categories": ["emergency_triage"]
+    },
+    {
+      "case_id": "inc_08_uncalib_fall_family_home",
+      "title": "家人同住高冲击跌倒未起身",
+      "csv_name": "posture_uncalib_fall.csv",
+      "peak_acc_g": 4.15,
+      "confirm_latency_ms": 1518,
+      "still_duration_ms": 1500,
+      "alarm_cleared": false,
+      "living_alone": false,
+      "elder_age": 74,
+      "secondary_impact_override": false,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": ["高血压"],
+        "mobility_aid": "无",
+        "fall_history_90d": 0,
+        "home_hazards": ["卧室门槛偏高"],
+        "care_notes": "与子女同住"
+      },
+      "expected_severities": ["critical", "high"],
+      "expected_profile_terms": ["高血压", "门槛"],
+      "expected_kb_categories": ["emergency_triage", "home_safety"]
+    },
+    {
+      "case_id": "inc_09_late_still_cataract",
+      "title": "白内障视力减退老人延迟静止跌倒",
+      "csv_name": "fall_late_still.csv",
+      "peak_acc_g": 3.32,
+      "confirm_latency_ms": 1820,
+      "still_duration_ms": 1500,
+      "alarm_cleared": false,
+      "living_alone": true,
+      "elder_age": 83,
+      "secondary_impact_override": false,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": ["白内障", "视力减退"],
+        "mobility_aid": "单手拐杖",
+        "fall_history_90d": 1,
+        "home_hazards": ["夜间走廊无感应灯", "卧室门槛偏高"],
+        "care_notes": "暗光环境下辨识能力差"
+      },
+      "expected_severities": ["critical", "high"],
+      "expected_profile_terms": ["视力", "夜间", "独居"],
+      "expected_kb_categories": ["emergency_triage", "home_safety"]
+    },
+    {
+      "case_id": "inc_10_getup_baseline_low",
+      "title": "家人同住无高危慢病跌倒后迅速起身",
+      "csv_name": "fall_getup.csv",
+      "peak_acc_g": 3.12,
+      "confirm_latency_ms": 1508,
+      "still_duration_ms": 1500,
+      "alarm_cleared": true,
+      "living_alone": false,
+      "elder_age": 70,
+      "secondary_impact_override": false,
+      "struggle_override": false,
+      "health_profile": {
+        "chronic_conditions": [],
+        "mobility_aid": "无",
+        "fall_history_90d": 0,
+        "home_hazards": [],
+        "care_notes": "身体状况较稳健"
+      },
+      "expected_severities": ["low", "medium"],
+      "expected_profile_terms": ["起身", "回访"],
+      "expected_kb_categories": ["emergency_triage"]
+    }
+  ],
+  "proactive_cases": [
+    {
+      "case_id": "pro_01_normal_baseline",
+      "pattern": "normal",
+      "expected_positive": false,
+      "expected_signals": []
+    },
+    {
+      "case_id": "pro_02_nocturnal_anomaly",
+      "pattern": "nocturnal",
+      "expected_positive": true,
+      "expected_signals": ["nocturnal_activity_anomaly"]
+    },
+    {
+      "case_id": "pro_03_activity_drop",
+      "pattern": "activity_drop",
+      "expected_positive": true,
+      "expected_signals": ["activity_drop"]
+    },
+    {
+      "case_id": "pro_04_near_miss_surge",
+      "pattern": "near_miss",
+      "expected_positive": true,
+      "expected_signals": ["near_miss_surge"]
+    },
+    {
+      "case_id": "pro_05_compound_high_risk",
+      "pattern": "compound",
+      "expected_positive": true,
+      "expected_signals": ["nocturnal_activity_anomaly", "activity_drop", "near_miss_surge", "gait_instability"]
+    }
+  ]
+}

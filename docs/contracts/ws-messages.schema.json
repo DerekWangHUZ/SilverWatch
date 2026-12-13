@@ -37,7 +37,7 @@
             "ws.subscribed", "ws.pong",
             "telemetry.batch", "device.status.changed",
             "incident.suspected", "incident.created", "incident.updated",
-            "incident.ai_ready", "notification.created"
+            "incident.ai_ready", "notification.created", "risk.alert.created"
           ]
         },
         "topic": { "type": "string" },

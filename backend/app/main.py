@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.ai.weekly import run_report_scheduler
-from app.api import auth, demo, elders, incidents, ingest, notifications, reports, ws, ws_ticket
+from app.api import auth, copilot, demo, elders, incidents, ingest, notifications, reports, risk, ws, ws_ticket
 from app.core.config import get_settings
 from app.core.errors import ApiProblem
 from app.core.log_redact import install_access_log_redaction
@@ -98,8 +98,8 @@ def create_app() -> FastAPI:
         )
 
     for router in (auth.router, elders.router, reports.router, incidents.router,
-                   notifications.router, demo.router, ingest.router,
-                   ws_ticket.router, ws.router):
+                   notifications.router, demo.router, ingest.router, risk.router,
+                   copilot.router, ws_ticket.router, ws.router):
         app.include_router(router, prefix="/api/v1")
 
     @app.get("/healthz", tags=["meta"])

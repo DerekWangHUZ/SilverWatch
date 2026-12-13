@@ -23,6 +23,7 @@ async def test_weekly_fallback_when_llm_missing(client):
     assert set(content) == {
         "summary", "risk_level", "fall_count", "near_miss_count",
         "activity_trend", "recommendations", "family_summary", "model_meta",
+        "precursor_findings", "knowledge_citations", "proactive_risk_score",
     }
     assert content["model_meta"]["is_fallback"] is True
     assert content["risk_level"] in ("low", "medium", "high", "critical")
@@ -42,12 +43,14 @@ async def test_weekly_api_uses_current_period(client):
 
 
 async def test_weekly_llm_ready_path(client, monkeypatch):
-    async def fake_chat_json(system_prompt: str, user_prompt: str) -> str:
+    async def fake_chat_json(system_prompt: str, user_prompt: str, **kwargs) -> str:
         return json.dumps({
             "summary": "近 7 天整体平稳，跌倒 0 次，未确认冲击 0 次，活动趋势稳定。",
             "risk_level": "low",
+            "precursor_findings": ["本周日常节律总体平稳"],
             "recommendations": ["保持每日活动", "继续观察步态变化"],
             "family_summary": "本周整体平稳，请继续保持日常问候与规律活动。",
+            "cited_kb_ids": [],
         }, ensure_ascii=False)
 
     monkeypatch.setattr("app.ai.llm_client.chat_json", fake_chat_json)

@@ -28,3 +28,15 @@ export const dateTime = (value?: string | null) => value ? new Date(value).toLoc
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
 }) : '暂无'
 export const clockTime = (value: string | number) => new Date(value).toLocaleTimeString('zh-CN', { hour12: false })
+export const proactiveRiskLabels: Record<string, string> = {
+  low: '基线平稳', elevated: '前兆抬升', high: '高前兆风险',
+}
+export const ragModeLabels: Record<string, string> = {
+  hybrid_embedding: 'MaaS 向量 + BM25 混合检索', local_bm25: '本地循证知识库检索',
+}
+export const routeTierLabels: Record<string, string> = {
+  fast: 'MaaS 应急低延迟模型', reasoning: 'MaaS 深度推理模型', fallback: '规则模板兜底',
+}
+export const kbCategoryLabels: Record<string, string> = {
+  emergency_triage: '应急处置', chronic_care: '慢病关联', home_safety: '适老改造', proactive_prevention: '前兆预防',
+}

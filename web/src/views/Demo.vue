@@ -60,6 +60,21 @@ const busy = ref(false)
 const commandError = ref('')
 const syncError = ref('')
 const runError = ref('')
+const precursorBusy = ref(false)
+const precursorNote = ref('')
+async function triggerPrecursorSeed() {
+  if (precursorBusy.value || !elderId.value) return
+  precursorBusy.value = true
+  commandError.value = ''
+  try {
+    const res = await api.seedPrecursor(elderId.value)
+    precursorNote.value = `前兆评分 ${res.alert.risk_score}/100（${(res.alert.signals ?? []).map(s => s.label).join('、')}）`
+  } catch (error) {
+    commandError.value = errorText(error)
+  } finally {
+    precursorBusy.value = false
+  }
+}
 const associationError = ref('')
 const pendingAlert = ref<{ status: 'pending' | 'cancelled'; peak?: number; at: number }>()
 const clearAlert = ref('')
@@ -290,7 +305,9 @@ const events = computed(() => {
               </select>
               <p class="scene-description">{{ selection ? sceneDescriptions[selection.scenario_id] ?? selection.description : '请选择场景' }}</p>
               <div class="button-row"><button class="btn primary" :disabled="busy || canStop || !selection" @click="start"><Play :size="15" /> 启动演示</button>
-                <button class="btn" :disabled="!canStop || busy" @click="stop"><CircleStop :size="15" /> 停止</button></div>
+                <button class="btn" :disabled="!canStop || busy" @click="stop"><CircleStop :size="15" /> 停止</button>
+                <button class="btn" :disabled="precursorBusy" @click="triggerPrecursorSeed">{{ precursorBusy ? '注入中…' : '模拟前兆异常' }}</button></div>
+              <p v-if="precursorNote" class="muted">{{ precursorNote }}</p>
             </LoadState>
           </template>
           <template v-else>

@@ -119,6 +119,82 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}/profile:
+    patch:
+      tags:
+        - elders
+      summary: Update Elder Profile
+      description: 更新老人健康与居家环境画像（仅 caregiver；强制隐私黑名单扫描）。
+      operationId: update_elder_profile_api_v1_elders__elder_id__profile_patch
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ElderHealthProfile"
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ElderHealthProfile"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/knowledge/{kb_id}:
+    get:
+      tags:
+        - elders
+      summary: Knowledge Detail
+      description: 查询适老护理知识库单条循证指南全文。
+      operationId: knowledge_detail_api_v1_knowledge__kb_id__get
+      parameters:
+        - name: kb_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Kb Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeCardOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
   /api/v1/devices:
     get:
       tags:
@@ -259,6 +335,13 @@ paths:
             type: string
             default: last_7d
             title: Period
+        - name: refresh
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Refresh
         - name: authorization
           in: header
           required: false
@@ -886,6 +969,334 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}/risk:
+    get:
+      tags:
+        - risk
+      summary: Get Elder Risk
+      operationId: get_elder_risk_api_v1_elders__elder_id__risk_get
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProactiveAlertOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}/risk/evaluate:
+    post:
+      tags:
+        - risk
+      summary: Evaluate Elder Risk Endpoint
+      operationId: evaluate_elder_risk_endpoint_api_v1_elders__elder_id__risk_evaluate_post
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProactiveAlertOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/risk-alerts:
+    get:
+      tags:
+        - risk
+      summary: List Risk Alerts
+      operationId: list_risk_alerts_api_v1_risk_alerts_get
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Status
+        - name: elder_id
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Elder Id
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+            default: 20
+            title: Limit
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskAlertListResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/risk-alerts/{alert_id}/ack:
+    post:
+      tags:
+        - risk
+      summary: Ack Risk Alert
+      operationId: ack_risk_alert_api_v1_risk_alerts__alert_id__ack_post
+      parameters:
+        - name: alert_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Alert Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskAckRequest"
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProactiveAlertOut"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/demo/precursor-seed:
+    post:
+      tags:
+        - risk
+      summary: Seed Demo Precursor
+      description: 非生产环境下，为演示老人注入 7 日基线 + 近 24h 前兆异常并触发评估。
+      operationId: seed_demo_precursor_api_v1_demo_precursor_seed_post
+      parameters:
+        - name: elder_id
+          in: query
+          required: false
+          schema:
+            type: string
+            default: eld_demo_01
+            title: Elder Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrecursorSeedResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}/copilot/history:
+    get:
+      tags:
+        - copilot
+      summary: Copilot History
+      operationId: copilot_history_api_v1_elders__elder_id__copilot_history_get
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: incident_id
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Incident Id
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 50
+            minimum: 1
+            default: 20
+            title: Limit
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CopilotHistoryResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}/copilot/chat:
+    post:
+      tags:
+        - copilot
+      summary: Copilot Chat
+      operationId: copilot_chat_api_v1_elders__elder_id__copilot_chat_post
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CopilotChatRequest"
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CopilotChatResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+  /api/v1/elders/{elder_id}/copilot/draft:
+    post:
+      tags:
+        - copilot
+      summary: Copilot Draft
+      operationId: copilot_draft_api_v1_elders__elder_id__copilot_draft_post
+      parameters:
+        - name: elder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Elder Id
+        - name: authorization
+          in: header
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: null
+            title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CopilotDraftRequest"
+      responses:
+        200:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CopilotDraftResponse"
+        422:
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
   /api/v1/ws/ticket:
     post:
       tags:
@@ -996,6 +1407,184 @@ components:
         - edge_status
         - action_record
       title: ActionResponse
+    CopilotChatRequest:
+      properties:
+        question:
+          type: string
+          maxLength: 500
+          minLength: 1
+          title: Question
+        incident_id:
+          anyOf:
+            - type: string
+              maxLength: 64
+            - type: null
+          title: Incident Id
+      additionalProperties: false
+      type: object
+      required:
+        - question
+      title: CopilotChatRequest
+    CopilotChatResponse:
+      properties:
+        message_id:
+          type: string
+          title: Message Id
+        elder_id:
+          type: string
+          title: Elder Id
+        incident_id:
+          anyOf:
+            - type: string
+            - type: null
+          title: Incident Id
+        answer:
+          type: string
+          title: Answer
+        evidence_points:
+          items:
+            type: string
+          type: array
+          title: Evidence Points
+        knowledge_citations:
+          items:
+            $ref: "#/components/schemas/KnowledgeCitation"
+          type: array
+          title: Knowledge Citations
+        suggested_followups:
+          items:
+            type: string
+          type: array
+          title: Suggested Followups
+        model_meta:
+          additionalProperties: true
+          type: object
+          title: Model Meta
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+        - message_id
+        - elder_id
+        - answer
+        - created_at
+      title: CopilotChatResponse
+    CopilotDraftRequest:
+      properties:
+        draft_type:
+          type: string
+          enum:
+            - callback_script
+            - care_note
+            - shift_handover
+            - family_checklist
+          title: Draft Type
+        incident_id:
+          anyOf:
+            - type: string
+              maxLength: 64
+            - type: null
+          title: Incident Id
+      additionalProperties: false
+      type: object
+      required:
+        - draft_type
+      title: CopilotDraftRequest
+    CopilotDraftResponse:
+      properties:
+        draft_type:
+          type: string
+          title: Draft Type
+        title:
+          type: string
+          title: Title
+        content:
+          type: string
+          title: Content
+        checklist:
+          items:
+            type: string
+          type: array
+          title: Checklist
+        knowledge_citations:
+          items:
+            $ref: "#/components/schemas/KnowledgeCitation"
+          type: array
+          title: Knowledge Citations
+        model_meta:
+          additionalProperties: true
+          type: object
+          title: Model Meta
+      type: object
+      required:
+        - draft_type
+        - title
+        - content
+      title: CopilotDraftResponse
+    CopilotHistoryItem:
+      properties:
+        message_id:
+          type: string
+          title: Message Id
+        role:
+          type: string
+          enum:
+            - user
+            - assistant
+          title: Role
+        content:
+          type: string
+          title: Content
+        evidence_points:
+          items:
+            type: string
+          type: array
+          title: Evidence Points
+        knowledge_citations:
+          items:
+            $ref: "#/components/schemas/KnowledgeCitation"
+          type: array
+          title: Knowledge Citations
+        suggested_followups:
+          items:
+            type: string
+          type: array
+          title: Suggested Followups
+        model_meta:
+          additionalProperties: true
+          type: object
+          title: Model Meta
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+        - message_id
+        - role
+        - content
+        - created_at
+      title: CopilotHistoryItem
+    CopilotHistoryResponse:
+      properties:
+        elder_id:
+          type: string
+          title: Elder Id
+        incident_id:
+          anyOf:
+            - type: string
+            - type: null
+          title: Incident Id
+        items:
+          items:
+            $ref: "#/components/schemas/CopilotHistoryItem"
+          type: array
+          title: Items
+      type: object
+      required:
+        - elder_id
+        - items
+      title: CopilotHistoryResponse
     DemoRunOut:
       properties:
         run_id:
@@ -1254,12 +1843,52 @@ components:
             - type: string
             - type: null
           title: Last Seen At
+        health_profile:
+          $ref: "#/components/schemas/ElderHealthProfile"
       type: object
       required:
         - elder_id
         - display_name
         - living_mode
       title: ElderCard
+    ElderHealthProfile:
+      properties:
+        chronic_conditions:
+          items:
+            type: string
+          type: array
+          maxItems: 12
+          title: Chronic Conditions
+        mobility_aid:
+          type: string
+          maxLength: 32
+          title: Mobility Aid
+          default: 无
+        fall_history_90d:
+          type: integer
+          maximum: 50.0
+          minimum: 0.0
+          title: Fall History 90D
+          default: 0
+        home_hazards:
+          items:
+            type: string
+          type: array
+          maxItems: 12
+          title: Home Hazards
+        care_notes:
+          type: string
+          maxLength: 500
+          title: Care Notes
+          default: ""
+        emergency_contact_hint:
+          type: string
+          maxLength: 120
+          title: Emergency Contact Hint
+          default: ""
+      additionalProperties: false
+      type: object
+      title: ElderHealthProfile
     ElderListResponse:
       properties:
         items:
@@ -1430,6 +2059,22 @@ components:
           type: object
           title: Model Meta
           default: {}
+        motion_semantics:
+          anyOf:
+            - $ref: "#/components/schemas/MotionSemanticsOut"
+            - type: null
+        knowledge_citations:
+          items:
+            $ref: "#/components/schemas/KnowledgeCitation"
+          type: array
+          title: Knowledge Citations
+          default: []
+        reasoning_steps:
+          items:
+            type: string
+          type: array
+          title: Reasoning Steps
+          default: []
       type: object
       required:
         - status
@@ -1460,6 +2105,57 @@ components:
         - severity
         - headline
       title: InterpretationSummary
+    KnowledgeCardOut:
+      properties:
+        kb_id:
+          type: string
+          title: Kb Id
+        title:
+          type: string
+          title: Title
+        category:
+          type: string
+          title: Category
+        source:
+          type: string
+          title: Source
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        summary:
+          type: string
+          title: Summary
+      type: object
+      required:
+        - kb_id
+        - title
+        - category
+        - source
+        - summary
+      title: KnowledgeCardOut
+    KnowledgeCitation:
+      properties:
+        kb_id:
+          type: string
+          title: Kb Id
+        title:
+          type: string
+          title: Title
+        category:
+          type: string
+          title: Category
+        source:
+          type: string
+          title: Source
+      type: object
+      required:
+        - kb_id
+        - title
+        - category
+        - source
+      title: KnowledgeCitation
     LoginRequest:
       properties:
         username:
@@ -1478,6 +2174,120 @@ components:
         - username
         - password
       title: LoginRequest
+    MotionPhase:
+      properties:
+        phase_id:
+          type: string
+          title: Phase Id
+        label:
+          type: string
+          title: Label
+        start_ms:
+          type: number
+          title: Start Ms
+        end_ms:
+          type: number
+          title: End Ms
+        anchor_ms:
+          type: number
+          title: Anchor Ms
+        summary:
+          type: string
+          title: Summary
+      type: object
+      required:
+        - phase_id
+        - label
+        - start_ms
+        - end_ms
+        - anchor_ms
+        - summary
+      title: MotionPhase
+    MotionSemanticsOut:
+      properties:
+        available:
+          type: boolean
+          title: Available
+          default: false
+        rate_hz:
+          type: integer
+          title: Rate Hz
+          default: 50
+        sample_count:
+          type: integer
+          title: Sample Count
+          default: 0
+        pre_activity:
+          type: string
+          title: Pre Activity
+          default: unknown
+        pre_walk_ratio:
+          type: number
+          title: Pre Walk Ratio
+          default: 0.0
+        pre_avg_gyro_dps:
+          type: number
+          title: Pre Avg Gyro Dps
+          default: 0.0
+        primary_peak_g:
+          type: number
+          title: Primary Peak G
+          default: 0.0
+        peak_gyro_dps:
+          type: number
+          title: Peak Gyro Dps
+          default: 0.0
+        impulse_duration_ms:
+          type: number
+          title: Impulse Duration Ms
+          default: 0.0
+        secondary_impact_detected:
+          type: boolean
+          title: Secondary Impact Detected
+          default: false
+        secondary_impact_g:
+          anyOf:
+            - type: number
+            - type: null
+          title: Secondary Impact G
+        secondary_impact_ms:
+          anyOf:
+            - type: number
+            - type: null
+          title: Secondary Impact Ms
+        posture_change_deg:
+          anyOf:
+            - type: number
+            - type: null
+          title: Posture Change Deg
+        posture_shift_label:
+          type: string
+          title: Posture Shift Label
+          default: unknown
+        confirm_twitch_count:
+          type: integer
+          title: Confirm Twitch Count
+          default: 0
+        struggle_attempt_count:
+          type: integer
+          title: Struggle Attempt Count
+          default: 0
+        post_confirm_recovery:
+          type: boolean
+          title: Post Confirm Recovery
+          default: false
+        final_posture_delta_deg:
+          anyOf:
+            - type: number
+            - type: null
+          title: Final Posture Delta Deg
+        phases:
+          items:
+            $ref: "#/components/schemas/MotionPhase"
+          type: array
+          title: Phases
+      type: object
+      title: MotionSemanticsOut
     NotificationListResponse:
       properties:
         items:
@@ -1524,6 +2334,154 @@ components:
         - family_notice
         - created_at
       title: NotificationOut
+    PrecursorSeedResponse:
+      properties:
+        elder_id:
+          type: string
+          title: Elder Id
+        device_id:
+          type: string
+          title: Device Id
+        telemetry_points_added:
+          type: integer
+          title: Telemetry Points Added
+        near_miss_events_added:
+          type: integer
+          title: Near Miss Events Added
+        alert:
+          $ref: "#/components/schemas/ProactiveAlertOut"
+      type: object
+      required:
+        - elder_id
+        - device_id
+        - telemetry_points_added
+        - near_miss_events_added
+        - alert
+      title: PrecursorSeedResponse
+    ProactiveAlertOut:
+      properties:
+        alert_id:
+          type: string
+          title: Alert Id
+        elder_id:
+          type: string
+          title: Elder Id
+        risk_score:
+          type: integer
+          maximum: 100.0
+          minimum: 0.0
+          title: Risk Score
+        risk_level:
+          type: string
+          enum:
+            - low
+            - elevated
+            - high
+          title: Risk Level
+        status:
+          type: string
+          enum:
+            - active
+            - acknowledged
+            - dismissed
+          title: Status
+        window_mode:
+          type: string
+          title: Window Mode
+          default: rolling_7d
+        signals:
+          items:
+            $ref: "#/components/schemas/ProactiveSignal"
+          type: array
+          title: Signals
+        summary:
+          type: string
+          title: Summary
+        recommendations:
+          items:
+            type: string
+          type: array
+          title: Recommendations
+        family_tip:
+          type: string
+          title: Family Tip
+          default: ""
+        knowledge_citations:
+          items:
+            $ref: "#/components/schemas/KnowledgeCitation"
+          type: array
+          title: Knowledge Citations
+        metrics:
+          additionalProperties: true
+          type: object
+          title: Metrics
+        model_meta:
+          additionalProperties: true
+          type: object
+          title: Model Meta
+        ack_by:
+          type: string
+          title: Ack By
+          default: ""
+        ack_note:
+          type: string
+          title: Ack Note
+          default: ""
+        ack_at:
+          anyOf:
+            - type: string
+            - type: null
+          title: Ack At
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+        - alert_id
+        - elder_id
+        - risk_score
+        - risk_level
+        - status
+        - summary
+        - created_at
+      title: ProactiveAlertOut
+    ProactiveSignal:
+      properties:
+        code:
+          type: string
+          title: Code
+        label:
+          type: string
+          title: Label
+        severity:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+          title: Severity
+        baseline_value:
+          type: string
+          title: Baseline Value
+        recent_value:
+          type: string
+          title: Recent Value
+        delta_label:
+          type: string
+          title: Delta Label
+        detail:
+          type: string
+          title: Detail
+      type: object
+      required:
+        - code
+        - label
+        - severity
+        - baseline_value
+        - recent_value
+        - delta_label
+        - detail
+      title: ProactiveSignal
     RecommendedAction:
       properties:
         priority:
@@ -1571,6 +2529,34 @@ components:
         - code
         - reason
       title: RejectedItem
+    RiskAckRequest:
+      properties:
+        action:
+          type: string
+          enum:
+            - acknowledge
+            - dismiss
+          title: Action
+          default: acknowledge
+        note:
+          type: string
+          maxLength: 1000
+          title: Note
+          default: ""
+      additionalProperties: false
+      type: object
+      title: RiskAckRequest
+    RiskAlertListResponse:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/ProactiveAlertOut"
+          type: array
+          title: Items
+      type: object
+      required:
+        - items
+      title: RiskAlertListResponse
     TelemetryPointOut:
       properties:
         ts:
@@ -1796,6 +2782,23 @@ components:
           type: object
           title: Model Meta
           default: {}
+        precursor_findings:
+          items:
+            type: string
+          type: array
+          title: Precursor Findings
+          default: []
+        knowledge_citations:
+          items:
+            $ref: "#/components/schemas/KnowledgeCitation"
+          type: array
+          title: Knowledge Citations
+          default: []
+        proactive_risk_score:
+          anyOf:
+            - type: integer
+            - type: null
+          title: Proactive Risk Score
       type: object
       required:
         - summary

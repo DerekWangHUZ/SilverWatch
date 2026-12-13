@@ -21,7 +21,11 @@ const unread = ref(false)
 const active = ref('')
 const error = ref('')
 const query = reactive(useQuery(async signal => {
-  const [elders, notices] = await Promise.all([api.elders(signal), api.notifications(cursors.value.at(-1), unread.value, signal)])
+  const [elders, notices, riskAlerts] = await Promise.all([
+    api.elders(signal),
+    api.notifications(cursors.value.at(-1), unread.value, signal),
+    full ? Promise.resolve({ items: [] }) : api.riskAlerts({ status: 'active', limit: 5 }, signal).catch(() => ({ items: [] })),
+  ])
   const reports = full ? [] : await Promise.all(elders.items.map(async elder => {
     try {
       return { elder, report: await api.report(elder.elder_id, signal) }
@@ -30,7 +34,7 @@ const query = reactive(useQuery(async signal => {
       return { elder, report: null }
     }
   }))
-  return { elders: elders.items, notices: notices.items, next: notices.next_cursor, reports }
+  return { elders: elders.items, notices: notices.items, next: notices.next_cursor, reports, riskAlerts: riskAlerts.items }
 }))
 const topics = session.user?.bound_elder_ids.slice(0, 31).map(id => `elder:${id}` as const) ?? []
 monitor('family', topics, query.refresh, push => isIncidentPush(push) || push.type === 'notification.created' || push.type === 'device.status.changed', 20000)
@@ -64,6 +68,18 @@ watch(unread, () => { cursors.value = [0]; void query.refresh() })
         <div class="section-title"><h2>我的家人</h2><span>{{ query.data.elders.length }} 位已绑定</span></div>
         <ElderCards :elders="query.data.elders" />
         <LoadState :empty="!query.data.elders.length" label="当前账号还未绑定家人" />
+        <section v-if="query.data.riskAlerts.length" class="panel section-gap">
+          <div class="panel-head"><div><h2>近期主动关怀提醒</h2><p>日常活动节律变化，尚未发生跌倒</p></div><Status tone="amber">前兆预防</Status></div>
+          <div class="device-list">
+            <div v-for="alert in query.data.riskAlerts" :key="alert.alert_id">
+              <div>
+                <strong>{{ query.data.elders.find(e => e.elder_id === alert.elder_id)?.display_name ?? alert.elder_id }}</strong>
+                <small>{{ alert.family_tip || alert.summary }}</small>
+              </div>
+              <RouterLink class="text-link" :to="'/elders/' + alert.elder_id">AI 照护问答 <ChevronRight :size="15" /></RouterLink>
+            </div>
+          </div>
+        </section>
         <template v-if="query.data.reports.length">
           <div class="section-title"><h2>健康周报</h2><span>点击查看详情</span></div>
           <div class="report-grid">

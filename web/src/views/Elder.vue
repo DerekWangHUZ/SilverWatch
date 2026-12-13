@@ -2,10 +2,13 @@
 import { computed, onMounted, onScopeDispose, reactive } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
+import CopilotPanel from '../components/CopilotPanel.vue'
 import ElderCards from '../components/ElderCards.vue'
+import ElderProfileCard from '../components/ElderProfileCard.vue'
 import IncidentTable from '../components/IncidentTable.vue'
 import LoadState from '../components/LoadState.vue'
 import MotionChart from '../components/MotionChart.vue'
+import ProactiveRiskCard from '../components/ProactiveRiskCard.vue'
 import Status from '../components/Status.vue'
 import WeeklyReportCard from '../components/WeeklyReportCard.vue'
 import { isIncidentPush, monitor } from '../composables/monitor'
@@ -20,6 +23,7 @@ const query = reactive(useQuery(async signal => {
   return { elder, incidents: incidents.items }
 }))
 const report = reactive(useQuery(signal => api.report(id, signal)))
+const risk = reactive(useQuery(signal => api.risk(id, signal)))
 const device = reactive(useQuery(signal => {
   const deviceId = query.data?.elder.device_id
   return deviceId ? api.device(deviceId, signal) : Promise.resolve(null)
@@ -45,10 +49,10 @@ const telemetryRows = computed(() => {
 const latest = computed(() => telemetry.data?.items.at(-1))
 
 const refreshAll = async (signal?: AbortSignal) => {
-  await Promise.all([query.refresh(signal), report.refresh(signal)])
+  await Promise.all([query.refresh(signal), report.refresh(signal), risk.refresh(signal)])
   await Promise.all([device.refresh(signal), telemetry.refresh(signal)])
 }
-monitor('elder', [`elder:${id}`], refreshAll, push => isIncidentPush(push) || push.type === 'device.status.changed', 20000)
+monitor('elder', [`elder:${id}`], refreshAll, push => isIncidentPush(push) || push.type === 'device.status.changed' || push.type === 'risk.alert.created', 20000)
 
 let liveTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
@@ -66,6 +70,15 @@ onScopeDispose(() => { if (liveTimer) clearInterval(liveTimer) })
   <LoadState :error="query.error" :loading="query.loading && !query.data" @retry="query.refresh()">
     <template v-if="query.data">
       <ElderCards :elders="[query.data.elder]" />
+
+      <div class="detail-grid section-gap">
+        <ElderProfileCard :elder-id="id" :profile="query.data.elder.health_profile"
+          :editable="session.role === 'caregiver'" :family="session.role === 'family'"
+          @updated="profile => { if (query.data) query.data.elder.health_profile = profile }" />
+        <ProactiveRiskCard :elder-id="id" :data="risk.data" :loading="risk.loading" :error="risk.error"
+          :family="session.role === 'family'" :can-evaluate="session.role !== 'family'" :can-ack="session.role === 'caregiver'"
+          @updated="async alert => { risk.data = alert; if (session.role !== 'family') { try { report.data = await api.report(id, undefined, true) } catch {} } }" />
+      </div>
 
       <section class="panel section-gap">
         <div class="panel-head">
@@ -100,6 +113,7 @@ onScopeDispose(() => { if (liveTimer) clearInterval(liveTimer) })
       </section>
 
       <WeeklyReportCard class="section-gap" :data="report.data" :loading="report.loading && !report.data" :error="report.error" />
+      <CopilotPanel class="section-gap" :elder-id="id" :family="session.role === 'family'" />
       <section class="panel section-gap">
         <div class="panel-head"><h2>近期事件</h2><RouterLink class="text-link" :to="{ path: '/incidents', query: { elder: id } }">查看历史</RouterLink></div>
         <LoadState :empty="!query.data.incidents.length" label="暂无记录"><IncidentTable :items="query.data.incidents" :elders="[query.data.elder]" :family="session.role === 'family'" /></LoadState>

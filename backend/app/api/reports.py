@@ -25,6 +25,7 @@ async def elder_weekly_report(
     user: CurrentUser,
     db: DbDep,
     period: Literal["last_7d"] = Query(default="last_7d"),
+    refresh: bool = Query(default=False),
 ) -> WeeklyReportOut:
     if user.role == "family" and elder_id not in (user.bound_elder_ids or []):
         raise problem_404("周报不存在或无权访问")
@@ -34,9 +35,10 @@ async def elder_weekly_report(
     if elder is None:
         raise problem_404("老人档案不存在")
 
+    force_refresh = refresh and user.role in ("caregiver", "demo")
     try:
         report = await asyncio.wait_for(
-            get_or_generate_report(elder_id, rolling_period()),
+            get_or_generate_report(elder_id, rolling_period(), force_refresh=force_refresh),
             timeout=REPORT_WAIT_S,
         )
     except asyncio.TimeoutError as exc:

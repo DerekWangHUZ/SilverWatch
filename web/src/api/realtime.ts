@@ -4,7 +4,7 @@ import { isNumber, isPoint, isRecord } from './model'
 export type Topic = 'incidents' | 'devices' | 'me:notifications' | `elder:${string}`
 export type Connection = 'offline' | 'connecting' | 'syncing' | 'online' | 'retrying'
 type PushType = 'telemetry.batch' | 'device.status.changed' | 'incident.suspected' |
-  'incident.created' | 'incident.updated' | 'incident.ai_ready' | 'notification.created'
+  'incident.created' | 'incident.updated' | 'incident.ai_ready' | 'notification.created' | 'risk.alert.created'
 type MessageType = PushType | 'ws.subscribed' | 'ws.pong'
 export interface Push {
   type: MessageType
@@ -54,6 +54,9 @@ export function parsePush(raw: unknown): Push | undefined {
       case 'incident.updated':
       case 'incident.ai_ready':
         if (typeof d.incident_id !== 'string') return
+        break
+      case 'risk.alert.created':
+        if (typeof d.alert_id !== 'string' || typeof d.elder_id !== 'string') return
         break
     }
     return msg as unknown as Push

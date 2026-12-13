@@ -36,6 +36,16 @@ class WsTicketResponse(BaseModel):
 
 # ---------- 老人与设备（§2.3.2） ----------
 
+class ElderHealthProfile(BaseModel):
+    model_config = FORBID
+    chronic_conditions: list[str] = Field(default_factory=list, max_length=12)
+    mobility_aid: str = Field(default="无", max_length=32)
+    fall_history_90d: int = Field(default=0, ge=0, le=50)
+    home_hazards: list[str] = Field(default_factory=list, max_length=12)
+    care_notes: str = Field(default="", max_length=500)
+    emergency_contact_hint: str = Field(default="", max_length=120)
+
+
 class ElderCard(BaseModel):
     elder_id: str
     display_name: str
@@ -48,6 +58,7 @@ class ElderCard(BaseModel):
     last_acc_peak_g: float | None = None
     active_incident_id: str | None = None
     last_seen_at: str | None = None
+    health_profile: ElderHealthProfile = Field(default_factory=ElderHealthProfile)
 
 
 class ElderListResponse(BaseModel):
@@ -155,6 +166,49 @@ class TimelineResponse(BaseModel):
 
 # ---------- AI 解读（§2.2.3 / §2.3.4） ----------
 
+class MotionPhase(BaseModel):
+    phase_id: str
+    label: str
+    start_ms: float
+    end_ms: float
+    anchor_ms: float
+    summary: str
+
+
+class MotionSemanticsOut(BaseModel):
+    available: bool = False
+    rate_hz: int = 50
+    sample_count: int = 0
+    pre_activity: str = "unknown"
+    pre_walk_ratio: float = 0.0
+    pre_avg_gyro_dps: float = 0.0
+    primary_peak_g: float = 0.0
+    peak_gyro_dps: float = 0.0
+    impulse_duration_ms: float = 0.0
+    secondary_impact_detected: bool = False
+    secondary_impact_g: float | None = None
+    secondary_impact_ms: float | None = None
+    posture_change_deg: float | None = None
+    posture_shift_label: str = "unknown"
+    confirm_twitch_count: int = 0
+    struggle_attempt_count: int = 0
+    post_confirm_recovery: bool = False
+    final_posture_delta_deg: float | None = None
+    phases: list[MotionPhase] = Field(default_factory=list)
+
+
+class KnowledgeCitation(BaseModel):
+    kb_id: str
+    title: str
+    category: str
+    source: str
+
+
+class KnowledgeCardOut(KnowledgeCitation):
+    tags: list[str] = Field(default_factory=list)
+    summary: str
+
+
 class RecommendedAction(BaseModel):
     priority: int
     action: str
@@ -171,6 +225,9 @@ class InterpretationOut(BaseModel):
     caregiver_brief: str
     family_notice: str
     model_meta: dict = {}
+    motion_semantics: MotionSemanticsOut | None = None
+    knowledge_citations: list[KnowledgeCitation] = []
+    reasoning_steps: list[str] = []
 
 
 class RegenerateResponse(BaseModel):
@@ -267,6 +324,9 @@ class WeeklyReportContent(BaseModel):
     recommendations: list[str]
     family_summary: str
     model_meta: dict = {}
+    precursor_findings: list[str] = []
+    knowledge_citations: list[KnowledgeCitation] = []
+    proactive_risk_score: int | None = None
 
 
 class WeeklyReportOut(BaseModel):
@@ -278,3 +338,105 @@ class WeeklyReportOut(BaseModel):
     status: Literal["pending", "ready", "fallback"]
     content: WeeklyReportContent
     created_at: str
+
+
+# ---------- 10 Hz 跌倒前兆预警 ----------
+
+class ProactiveSignal(BaseModel):
+    code: str
+    label: str
+    severity: Literal["low", "medium", "high"]
+    baseline_value: str
+    recent_value: str
+    delta_label: str
+    detail: str
+
+
+class ProactiveAlertOut(BaseModel):
+    alert_id: str
+    elder_id: str
+    risk_score: int = Field(ge=0, le=100)
+    risk_level: Literal["low", "elevated", "high"]
+    status: Literal["active", "acknowledged", "dismissed"]
+    window_mode: str = "rolling_7d"
+    signals: list[ProactiveSignal] = Field(default_factory=list)
+    summary: str
+    recommendations: list[str] = Field(default_factory=list)
+    family_tip: str = ""
+    knowledge_citations: list[KnowledgeCitation] = Field(default_factory=list)
+    metrics: dict = Field(default_factory=dict)
+    model_meta: dict = Field(default_factory=dict)
+    ack_by: str = ""
+    ack_note: str = ""
+    ack_at: str | None = None
+    created_at: str
+
+
+class RiskAlertListResponse(BaseModel):
+    items: list[ProactiveAlertOut]
+
+
+class RiskAckRequest(BaseModel):
+    model_config = FORBID
+    action: Literal["acknowledge", "dismiss"] = "acknowledge"
+    note: str = Field(default="", max_length=1000)
+
+
+class PrecursorSeedResponse(BaseModel):
+    elder_id: str
+    device_id: str
+    telemetry_points_added: int
+    near_miss_events_added: int
+    alert: ProactiveAlertOut
+
+
+# ---------- AI 照护副驾驶（Care Copilot） ----------
+
+class CopilotChatRequest(BaseModel):
+    model_config = FORBID
+    question: str = Field(min_length=1, max_length=500)
+    incident_id: str | None = Field(default=None, max_length=64)
+
+
+class CopilotChatResponse(BaseModel):
+    message_id: str
+    elder_id: str
+    incident_id: str | None = None
+    answer: str
+    evidence_points: list[str] = Field(default_factory=list)
+    knowledge_citations: list[KnowledgeCitation] = Field(default_factory=list)
+    suggested_followups: list[str] = Field(default_factory=list)
+    model_meta: dict = Field(default_factory=dict)
+    created_at: str
+
+
+class CopilotHistoryItem(BaseModel):
+    message_id: str
+    role: Literal["user", "assistant"]
+    content: str
+    evidence_points: list[str] = Field(default_factory=list)
+    knowledge_citations: list[KnowledgeCitation] = Field(default_factory=list)
+    suggested_followups: list[str] = Field(default_factory=list)
+    model_meta: dict = Field(default_factory=dict)
+    created_at: str
+
+
+class CopilotHistoryResponse(BaseModel):
+    elder_id: str
+    incident_id: str | None = None
+    items: list[CopilotHistoryItem]
+
+
+class CopilotDraftRequest(BaseModel):
+    model_config = FORBID
+    draft_type: Literal["callback_script", "care_note", "shift_handover", "family_checklist"]
+    incident_id: str | None = Field(default=None, max_length=64)
+
+
+class CopilotDraftResponse(BaseModel):
+    draft_type: str
+    title: str
+    content: str
+    checklist: list[str] = Field(default_factory=list)
+    knowledge_citations: list[KnowledgeCitation] = Field(default_factory=list)
+    model_meta: dict = Field(default_factory=dict)

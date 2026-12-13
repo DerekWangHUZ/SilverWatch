@@ -1,4 +1,7 @@
-import type { Device, Elder, Incident, Notification, Point, Run, Timeline, User } from '../api/model'
+import type {
+  CopilotChatResponse, CopilotDraftResponse, CopilotHistoryItem,
+  Device, Elder, ElderHealthProfile, Incident, KnowledgeCard, Notification, Point, ProactiveAlert, Run, Timeline, User,
+} from '../api/model'
 import type { components } from '../api/schema'
 import type { Push, Wire } from '../api/realtime'
 import { actionLabels, availableActions } from '../labels'
@@ -13,11 +16,58 @@ const users: Record<string, User> = {
   demo: { user_id: 'mock-demo', role: 'demo', display_name: '演示访客', bound_elder_ids: [] },
 }
 const profiles: Elder[] = [
-  { elder_id: DEMO_ELDER, device_id: DEMO_DEVICE, display_name: '张奶奶', age: 78, living_mode: '居家独居', device_online: true, wearable_link: true, current_edge_state: 'idle' },
-  { elder_id: 'eld_demo_02', device_id: 'bs-demo02', display_name: '李爷爷', age: 75, living_mode: '家人同住', device_online: true, wearable_link: true, current_edge_state: 'walk' },
-  { elder_id: 'eld_demo_03', device_id: 'bs-demo03', display_name: '陈奶奶', age: 81, living_mode: '居家独居', device_online: false, wearable_link: false, current_edge_state: 'idle' },
-  { elder_id: 'eld_demo_04', device_id: 'bs-demo04', display_name: '周爷爷', age: 72, living_mode: '家人同住', device_online: true, wearable_link: false, current_edge_state: 'idle' },
+  {
+    elder_id: DEMO_ELDER, device_id: DEMO_DEVICE, display_name: '张奶奶', age: 78, living_mode: '居家独居',
+    device_online: true, wearable_link: true, current_edge_state: 'idle',
+    health_profile: {
+      chronic_conditions: ['骨质疏松', '高血压'],
+      mobility_aid: '单手拐杖',
+      fall_history_90d: 1,
+      home_hazards: ['夜间走廊无感应灯', '卫生间无扶手'],
+      care_notes: '服用降压药，晨起及夜间起夜易头晕',
+      emergency_contact_hint: '子女同城约 20 分钟可达',
+    },
+  },
+  {
+    elder_id: 'eld_demo_02', device_id: 'bs-demo02', display_name: '李爷爷', age: 75, living_mode: '家人同住',
+    device_online: true, wearable_link: true, current_edge_state: 'walk',
+    health_profile: {
+      chronic_conditions: ['体位性低血压', '轻度步态迟缓'],
+      mobility_aid: '无',
+      fall_history_90d: 0,
+      home_hazards: ['卧室门槛偏高', '浴室地面易湿滑'],
+      care_notes: '起身过快易眼前发黑',
+      emergency_contact_hint: '社区网格员 10 分钟内可上门',
+    },
+  },
+  {
+    elder_id: 'eld_demo_03', device_id: 'bs-demo03', display_name: '陈奶奶', age: 81, living_mode: '居家独居',
+    device_online: false, wearable_link: false, current_edge_state: 'idle',
+    health_profile: { chronic_conditions: ['骨质疏松'], mobility_aid: '助行器', fall_history_90d: 0, home_hazards: [], care_notes: '', emergency_contact_hint: '' },
+  },
+  {
+    elder_id: 'eld_demo_04', device_id: 'bs-demo04', display_name: '周爷爷', age: 72, living_mode: '家人同住',
+    device_online: true, wearable_link: false, current_edge_state: 'idle',
+    health_profile: { chronic_conditions: [], mobility_aid: '无', fall_history_90d: 0, home_hazards: [], care_notes: '', emergency_contact_hint: '' },
+  },
 ]
+const mockKbCards: Record<string, KnowledgeCard> = {
+  kb_emg_01: {
+    kb_id: 'kb_emg_01', category: 'emergency_triage', title: '骨质疏松或高龄疑似髋部骨折禁止盲目搬动',
+    tags: ['骨质疏松', '独居'], source: '《中国老年人跌倒干预技术指南》',
+    summary: '合并骨质疏松的高龄老人跌倒后若持续静止或主诉髋部疼痛，切勿强行搀扶坐起或搬动，以免造成骨折移位，应原地保暖并呼叫 120 专业转运。',
+  },
+  kb_emg_02: {
+    kb_id: 'kb_emg_02', category: 'emergency_triage', title: '二次撞击或头部回弹需重点排查延迟性颅内出血',
+    tags: ['二次磕碰'], source: '中华护理学会《老年患者跌倒防控与应急处理共识》',
+    summary: '波形出现主冲击后二次回弹/磕碰时，即使当时意识清醒，仍需在 24–72 小时内密切观察头痛、呕吐或嗜睡等迟发症状。',
+  },
+  kb_pre_01: {
+    kb_id: 'kb_pre_01', category: 'proactive_prevention', title: '夜间频繁离床异常的健康排查与照护干预',
+    tags: ['夜间活动异常'], source: '老年综合评估（CGA）共识',
+    summary: '10 Hz 遥测发现夜间活动段数较个人基线显著升高，建议排查起夜原因并加装走廊红外感应低位夜灯。',
+  },
+}
 const timestamp = () => new Date().toISOString()
 const storageKey = 'silverwatch:mock:fixtures:v2'
 const topicFor = (id: string) => 'elder:' + id
@@ -28,7 +78,12 @@ type Entry = Timeline['entries'][number]
 type ActionRecord = components['schemas']['ActionRecordOut']
 type Case = Incident & { scenario: string; ai_ready: boolean; entries: Entry[]; keys: Record<string, ActionRecord> }
 type MockRun = Run & { updatedAt: number }
-interface State { cases: Case[]; notices: Notification[]; runs: MockRun[]; points: Point[]; edge: number; seen: string | null }
+interface State {
+  cases: Case[]; notices: Notification[]; runs: MockRun[]; points: Point[]; edge: number; seen: string | null
+  profilesMap: Record<string, ElderHealthProfile>
+  riskAlerts: ProactiveAlert[]
+  copilotHistories: Record<string, CopilotHistoryItem[]>
+}
 const staleRunMs = 10000
 
 function withMockState<T>(callback: () => T): Promise<T> {
@@ -52,7 +107,28 @@ function baseline(): State {
     make('1046', profiles[2], 28, 'resolved', 'cleared_auto_getup', 'fall_lying'),
     make('1045', profiles[0], 48, 'resolved', 'cleared_auto_getup', 'fall_getup'),
   ]
-  return { cases, notices: cases.map(i => notification(i)), runs: [], points: [], edge: 0, seen: null }
+  const riskAlerts: ProactiveAlert[] = [
+    {
+      alert_id: 'rsk-mock-01',
+      elder_id: DEMO_ELDER,
+      risk_score: 68,
+      risk_level: 'high',
+      status: 'active',
+      window_mode: 'rolling_7d',
+      signals: [
+        { code: 'nocturnal_activity_anomaly', label: '夜间离床/活动异常', severity: 'high', baseline_value: '4%（0 段）', recent_value: '18%（3 段）', delta_label: '+180%', detail: '夜间（22:00–06:00）活动段数明显高于个人基线。' },
+        { code: 'near_miss_surge', label: '险情（踉跄）频次上升', severity: 'medium', baseline_value: '前 4 日 0 次', recent_value: '近 72h 2 次', delta_label: '近 3 天 2 次未确认冲击', detail: '连续出现未确认跌倒险情冲击。' },
+      ],
+      summary: '10 Hz 遥测基线对比识别到夜间活动异常与险情频次上升（综合评分 68/100），建议在跌倒发生前优先排查夜灯与起夜诱因。',
+      recommendations: ['排查夜间起夜原因，加装走廊感应夜灯', '复核卫生间防滑垫与 L 型扶手'],
+      family_tip: '系统监测到家人近期夜间起身增多，尚未发生跌倒。建议关注夜间照明与防滑。',
+      knowledge_citations: [{ kb_id: 'kb_pre_01', title: mockKbCards.kb_pre_01.title, category: 'proactive_prevention', source: mockKbCards.kb_pre_01.source }],
+      metrics: {},
+      model_meta: { provider: 'mock_rule_template', rag_mode: 'local_bm25', latency_ms: 14, is_fallback: true },
+      ack_by: '', ack_note: '', ack_at: null, created_at: timestamp(),
+    },
+  ]
+  return { cases, notices: cases.map(i => notification(i)), runs: [], points: [], edge: 0, seen: null, profilesMap: {}, riskAlerts, copilotHistories: {} }
 }
 
 function notification(i: Incident): Notification {
@@ -65,7 +141,17 @@ let initial: State | undefined
 function getState(): State {
   const raw = localStorage.getItem(storageKey)
   if (raw) {
-    try { return JSON.parse(raw) as State } catch { /* Seed fresh mock data. */ }
+    try {
+      const parsed = JSON.parse(raw) as Partial<State>
+      initial ??= baseline()
+      return {
+        ...structuredClone(initial),
+        ...parsed,
+        profilesMap: parsed.profilesMap ?? {},
+        riskAlerts: parsed.riskAlerts ?? structuredClone(initial.riskAlerts),
+        copilotHistories: parsed.copilotHistories ?? {},
+      }
+    } catch { /* Seed fresh mock data. */ }
   }
   initial ??= baseline()
   return structuredClone(initial)
@@ -264,18 +350,114 @@ function handleMockRequest(path: string, options: RequestInit): Response {
 
   const state = getState()
   const cases = state.cases.filter(i => canRead(user, i.elder_id))
-  const network = profiles.filter(p => canRead(user, p.elder_id)).map(profile => ({
-    ...profile,
-    current_edge_state: profile.elder_id === DEMO_ELDER && state.seen
-      ? ['idle', 'walk', 'fall_pending', 'fall_confirmed'][state.edge] : profile.current_edge_state,
-    last_seen_at: profile.device_online ? profile.elder_id === DEMO_ELDER ? state.seen ?? timestamp() : timestamp() : null,
-    active_incident_id: cases.find(i => i.elder_id === profile.elder_id && ['open', 'acknowledged', 'dispatched'].includes(i.care_status))?.incident_id,
-  }))
+  const network = profiles.filter(p => canRead(user, p.elder_id)).map(profile => {
+    const customProfile = state.profilesMap?.[profile.elder_id] ?? profile.health_profile
+    const safeProfile = customProfile && user.role === 'family' ? { ...customProfile, care_notes: '' } : customProfile
+    return {
+      ...profile,
+      health_profile: safeProfile,
+      current_edge_state: profile.elder_id === DEMO_ELDER && state.seen
+        ? ['idle', 'walk', 'fall_pending', 'fall_confirmed'][state.edge] : profile.current_edge_state,
+      last_seen_at: profile.device_online ? profile.elder_id === DEMO_ELDER ? state.seen ?? timestamp() : timestamp() : null,
+      active_incident_id: cases.find(i => i.elder_id === profile.elder_id && ['open', 'acknowledged', 'dispatched'].includes(i.care_status))?.incident_id,
+    }
+  })
   if (first === 'me' && !id) return response(user)
+  if (first === 'knowledge' && id) {
+    return Object.hasOwn(mockKbCards, id) ? response(mockKbCards[id]) : error(404, '护理知识条目不存在')
+  }
+  if (first === 'risk-alerts') {
+    if (!id) {
+      const statusFilter = query.get('status')
+      const items = (state.riskAlerts ?? [])
+        .filter(a => canRead(user, a.elder_id) && (!statusFilter || a.status === statusFilter))
+        .map(a => user.role === 'family' ? { ...a, ack_note: '' } : a)
+      return response({ items })
+    }
+    if (route === 'ack' && method === 'POST') {
+      if (user.role !== 'caregiver') return error(403, '仅照护员可确认前兆预警')
+      const alert = (state.riskAlerts ?? []).find(a => a.alert_id === id)
+      if (!alert) return error(404, '前兆预警不存在')
+      alert.status = body.action === 'dismiss' ? 'dismissed' : 'acknowledged'
+      alert.ack_by = user.display_name
+      alert.ack_note = String(body.note ?? '')
+      alert.ack_at = timestamp()
+      save(state)
+      return response(alert)
+    }
+  }
   if (first === 'elders') {
     if (!id) return response({ items: network })
     const person = network.find(p => p.elder_id === id)
     if (!person) return error(404, '档案不存在或未绑定')
+    if (route === 'profile' && method === 'PATCH') {
+      if (user.role !== 'caregiver') return error(403, '仅照护员可编辑画像')
+      state.profilesMap ??= {}
+      state.profilesMap[id] = body as unknown as ElderHealthProfile
+      save(state)
+      return response(state.profilesMap[id])
+    }
+    if (route === 'risk') {
+      const existing = (state.riskAlerts ?? []).find(a => a.elder_id === id)
+      if (existing) return response(user.role === 'family' ? { ...existing, ack_note: '' } : existing)
+      return response({
+        alert_id: 'rsk-mock-' + id, elder_id: id, risk_score: 10, risk_level: 'low', status: 'acknowledged',
+        window_mode: 'rolling_7d', signals: [], summary: '近 7 天 10 Hz 日常遥测节律总体平稳。',
+        recommendations: ['保持规律作息与每日活动'], family_tip: '近期作息总体平稳。',
+        knowledge_citations: [], metrics: {}, model_meta: { is_fallback: true, rag_mode: 'local_bm25', latency_ms: 8 },
+        ack_by: '', ack_note: '', ack_at: null, created_at: timestamp(),
+      })
+    }
+    if (route === 'risk/evaluate' && method === 'POST') {
+      const existing = (state.riskAlerts ?? []).find(a => a.elder_id === id)
+      return response(existing ?? {
+        alert_id: 'rsk-mock-' + id, elder_id: id, risk_score: 12, risk_level: 'low', status: 'acknowledged',
+        window_mode: 'rolling_7d', signals: [], summary: '近 7 天 10 Hz 日常遥测节律总体平稳。',
+        recommendations: ['保持规律作息与每日活动'], family_tip: '近期作息总体平稳。',
+        knowledge_citations: [], metrics: {}, model_meta: { is_fallback: true, rag_mode: 'local_bm25', latency_ms: 10 },
+        ack_by: '', ack_note: '', ack_at: null, created_at: timestamp(),
+      })
+    }
+    if (route === 'copilot/history') {
+      const key = `${id}:${query.get('incident_id') ?? 'general'}:${user.user_id}`
+      return response({ elder_id: id, incident_id: query.get('incident_id'), items: state.copilotHistories?.[key] ?? [] })
+    }
+    if (route === 'copilot/chat' && method === 'POST') {
+      const q = String(body.question ?? '')
+      const incId = typeof body.incident_id === 'string' ? body.incident_id : null
+      const key = `${id}:${incId ?? 'general'}:${user.user_id}`
+      state.copilotHistories ??= {}
+      state.copilotHistories[key] ??= []
+      const now = timestamp()
+      state.copilotHistories[key].push({ message_id: crypto.randomUUID(), role: 'user', content: q, evidence_points: [], knowledge_citations: [], suggested_followups: [], model_meta: {}, created_at: now })
+      const reply: CopilotChatResponse = {
+        message_id: crypto.randomUUID(), elder_id: id, incident_id: incId,
+        answer: `结合 ${person.display_name} 的档案（${person.health_profile?.chronic_conditions?.join('、') || '暂无慢病'}）与近期 10 Hz 遥测，建议优先电话核实意识状态，并重点排查${person.health_profile?.home_hazards?.join('、') || '地面防滑'}。`,
+        evidence_points: [`居住方式：${person.living_mode}`, `慢病史：${person.health_profile?.chronic_conditions?.join('、') || '无'}`],
+        knowledge_citations: [{ kb_id: 'kb_emg_01', title: mockKbCards.kb_emg_01.title, category: 'emergency_triage', source: mockKbCards.kb_emg_01.source }],
+        suggested_followups: ['生成电话回访提纲', '近期夜间活动有变化吗？'],
+        model_meta: { is_fallback: true, route_tier: 'fallback', rag_mode: 'local_bm25', latency_ms: 15 },
+        created_at: now,
+      }
+      state.copilotHistories[key].push({ message_id: reply.message_id, role: 'assistant', content: reply.answer, evidence_points: reply.evidence_points, knowledge_citations: reply.knowledge_citations, suggested_followups: reply.suggested_followups, model_meta: reply.model_meta, created_at: now })
+      save(state)
+      return response(reply)
+    }
+    if (route === 'copilot/draft' && method === 'POST') {
+      const draftType = String(body.draft_type ?? 'callback_script')
+      if (user.role === 'family' && (draftType === 'care_note' || draftType === 'shift_handover')) {
+        return error(403, '家属账号无权生成机构处置或交接班草稿')
+      }
+      const draftResp: CopilotDraftResponse = {
+        draft_type: draftType,
+        title: `${person.display_name} · ${draftType === 'care_note' ? '工单处置备注' : draftType === 'shift_handover' ? '交接班纪要' : draftType === 'family_checklist' ? '居家自查清单' : '电话回访提纲'}`,
+        content: `已结合 ${person.display_name}（${person.health_profile?.chronic_conditions?.join('、') || '常规监护'}）生成草稿：请先核实老人意识与疼痛情况，避免对骨质疏松高危老人盲目搬动，并跟进夜间走廊照明排查。`,
+        checklist: ['核实意识清晰度与疼痛部位', '确认紧急联系人响应', '排查地面防滑与夜间照明'],
+        knowledge_citations: [{ kb_id: 'kb_emg_01', title: mockKbCards.kb_emg_01.title, category: 'emergency_triage', source: mockKbCards.kb_emg_01.source }],
+        model_meta: { is_fallback: true, route_tier: 'fallback', latency_ms: 12 },
+      }
+      return response(draftResp)
+    }
     if (route === 'report') {
       const elderCases = state.cases.filter(i => i.elder_id === id)
       const fallCount = elderCases.length
@@ -303,7 +485,10 @@ function handleMockRequest(path: string, options: RequestInit): Response {
           family_summary: fallCount
             ? '本周记录到跌倒事件，照护人员会逐条回访确认，请保持电话畅通。'
             : '本周整体平稳，请继续保持日常问候与规律活动。',
-          model_meta: { provider: 'rule_based_fallback', is_fallback: true },
+          precursor_findings: fallCount ? ['10 Hz 遥测发现夜间离床段数升高', '近 72 小时存在未确认险情冲击'] : ['本周 10 Hz 日常节律总体平稳'],
+          knowledge_citations: [{ kb_id: 'kb_pre_01', title: mockKbCards.kb_pre_01.title, category: 'proactive_prevention', source: mockKbCards.kb_pre_01.source }],
+          proactive_risk_score: fallCount ? 68 : 10,
+          model_meta: { provider: 'rule_based_fallback', is_fallback: true, rag_mode: 'local_bm25' },
         },
         created_at: timestamp(),
       })
@@ -381,6 +566,11 @@ function handleMockRequest(path: string, options: RequestInit): Response {
       publish('notification.created', ['me:notifications:' + user.user_id], { notification_id: match.notification_id })
       return response(undefined, 204)
     }
+  }
+  if (first === 'demo' && id === 'precursor-seed' && method === 'POST') {
+    const targetElder = query.get('elder_id') || DEMO_ELDER
+    const alert = (state.riskAlerts ?? []).find(a => a.elder_id === targetElder) ?? state.riskAlerts[0]
+    return response({ elder_id: targetElder, device_id: DEMO_DEVICE, telemetry_points_added: 120, near_miss_events_added: 2, alert })
   }
   if (first === 'demo' && id === 'scenarios') return response({ items: scenarios })
   if (first === 'demo' && id === 'runs') {

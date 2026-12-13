@@ -49,6 +49,10 @@ const trendLabel = computed(() => ({
         <div><dt>活动趋势</dt><dd>{{ trendLabel }}</dd></div>
       </dl>
       <div v-if="!compact" class="weekly-detail">
+        <section v-if="data.content.precursor_findings?.length">
+          <h4>10 Hz 前兆与节律洞察<span v-if="data.content.proactive_risk_score != null" class="muted">（前兆分 {{ data.content.proactive_risk_score }}/100）</span></h4>
+          <ul class="weekly-list"><li v-for="item in data.content.precursor_findings" :key="item">{{ item }}</li></ul>
+        </section>
         <section>
           <h4>照护建议</h4>
           <ul class="weekly-list"><li v-for="item in data.content.recommendations" :key="item">{{ item }}</li></ul>
@@ -57,6 +61,9 @@ const trendLabel = computed(() => ({
           <h4>给家属的说明</h4>
           <p>{{ data.content.family_summary }}</p>
         </section>
+        <div v-if="data.content.knowledge_citations?.length" class="kb-citations">
+          <span v-for="c in data.content.knowledge_citations" :key="c.kb_id" class="kb-pill static">{{ c.title }}</span>
+        </div>
       </div>
       <p v-else class="weekly-compact-copy">{{ data.content.family_summary }}</p>
       <div v-if="to" class="panel-foot">

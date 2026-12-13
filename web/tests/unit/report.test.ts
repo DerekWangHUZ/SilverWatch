@@ -20,6 +20,8 @@ const base: WeeklyReport = {
     activity_trend: 'stable',
     recommendations: ['回访跌倒工单', '检查夜间照明'],
     family_summary: '本周记录到一次跌倒，照护人员会尽快回访确认。',
+    precursor_findings: [],
+    knowledge_citations: [],
     model_meta: { is_fallback: false },
   },
 }

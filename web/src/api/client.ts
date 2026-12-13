@@ -4,9 +4,9 @@ import { isRecord, parseClip } from './model'
 import { apiBase, mockMode } from './config'
 
 type Endpoint = keyof paths
-type Method<P extends Endpoint> = { [K in 'get' | 'post' | 'delete']:
+type Method<P extends Endpoint> = { [K in 'get' | 'post' | 'patch' | 'delete']:
   K extends keyof paths[P] ? NonNullable<paths[P][K]> extends never ? never : K : never
-}['get' | 'post' | 'delete']
+}['get' | 'post' | 'patch' | 'delete']
 type JsonResponse<T> = T extends { content: { 'application/json': infer R } } ? R : void
 type Result<P extends Endpoint, M extends Method<P>> =
   M extends keyof paths[P] ? NonNullable<paths[P][M]> extends { responses: infer R }
@@ -86,8 +86,28 @@ export const api = {
   wsTicket: (signal?: AbortSignal) => request('/api/v1/ws/ticket', 'post', { signal }),
   elders: (signal?: AbortSignal) => request('/api/v1/elders', 'get', { signal }),
   elder: (id: string, signal?: AbortSignal) => request('/api/v1/elders/{elder_id}', 'get', { path: elderPath(id), signal }),
-  report: (id: string, signal?: AbortSignal) =>
-    request('/api/v1/elders/{elder_id}/report', 'get', { path: elderPath(id), query: { period: 'last_7d' }, signal }),
+  updateProfile: (id: string, body: Body<'/api/v1/elders/{elder_id}/profile', 'patch'>, signal?: AbortSignal) =>
+    request('/api/v1/elders/{elder_id}/profile', 'patch', { path: elderPath(id), signal }, body),
+  knowledge: (kb_id: string, signal?: AbortSignal) =>
+    request('/api/v1/knowledge/{kb_id}', 'get', { path: { kb_id }, signal }),
+  risk: (id: string, signal?: AbortSignal) =>
+    request('/api/v1/elders/{elder_id}/risk', 'get', { path: elderPath(id), signal }),
+  evaluateRisk: (id: string, signal?: AbortSignal) =>
+    request('/api/v1/elders/{elder_id}/risk/evaluate', 'post', { path: elderPath(id), signal }),
+  riskAlerts: (query: { status?: string; elder_id?: string; limit?: number } = {}, signal?: AbortSignal) =>
+    request('/api/v1/risk-alerts', 'get', { query, signal }),
+  ackRiskAlert: (alert_id: string, body: Body<'/api/v1/risk-alerts/{alert_id}/ack', 'post'>, signal?: AbortSignal) =>
+    request('/api/v1/risk-alerts/{alert_id}/ack', 'post', { path: { alert_id }, signal }, body),
+  seedPrecursor: (elder_id = 'eld_demo_01', signal?: AbortSignal) =>
+    request('/api/v1/demo/precursor-seed', 'post', { query: { elder_id }, signal }),
+  copilotHistory: (id: string, incident_id?: string, signal?: AbortSignal) =>
+    request('/api/v1/elders/{elder_id}/copilot/history', 'get', { path: elderPath(id), query: { incident_id }, signal }),
+  copilotChat: (id: string, body: Body<'/api/v1/elders/{elder_id}/copilot/chat', 'post'>, signal?: AbortSignal) =>
+    request('/api/v1/elders/{elder_id}/copilot/chat', 'post', { path: elderPath(id), signal }, body),
+  copilotDraft: (id: string, body: Body<'/api/v1/elders/{elder_id}/copilot/draft', 'post'>, signal?: AbortSignal) =>
+    request('/api/v1/elders/{elder_id}/copilot/draft', 'post', { path: elderPath(id), signal }, body),
+  report: (id: string, signal?: AbortSignal, refresh = false) =>
+    request('/api/v1/elders/{elder_id}/report', 'get', { path: elderPath(id), query: { period: 'last_7d', refresh }, signal }),
   devices: (signal?: AbortSignal) => request('/api/v1/devices', 'get', { signal }),
   device: (device_id: string, signal?: AbortSignal) => request('/api/v1/devices/{device_id}', 'get', { path: { device_id }, signal }),
   telemetry: (id: string, from: string, signal?: AbortSignal, to?: string) =>

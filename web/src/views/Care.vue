@@ -24,19 +24,21 @@ async function count(care_status: NonNullable<IncidentFilters>['care_status'], s
   return total
 }
 const query = reactive(useQuery(async signal => {
-  const [elders, devices, incidents, open, ack, dispatched] = await Promise.all([
+  const [elders, devices, incidents, open, ack, dispatched, riskAlerts] = await Promise.all([
     api.elders(signal), api.devices(signal), api.incidents({ limit: 6 }, signal),
     count('open', signal), count('acknowledged', signal), count('dispatched', signal),
+    api.riskAlerts({ status: 'active', limit: 6 }, signal).catch(() => ({ items: [] })),
   ])
-  return { elders: elders.items, devices: devices.items, incidents: incidents.items, open, processing: ack + dispatched }
+  return { elders: elders.items, devices: devices.items, incidents: incidents.items, open, processing: ack + dispatched, riskAlerts: riskAlerts.items }
 }))
-monitor('care', [], query.refresh, push => isIncidentPush(push) || push.type === 'device.status.changed', 30000)
+monitor('care', [], query.refresh, push => isIncidentPush(push) || push.type === 'device.status.changed' || push.type === 'risk.alert.created', 30000)
 const summary = computed(() => [
   { label: '监护老人', number: query.data?.elders.length, icon: Users, tone: 'blue', unit: '位' },
   { label: '在线设备', number: query.data?.devices.filter(d => d.online).length, icon: Radio, tone: 'green', unit: '台' },
   { label: '离线设备', number: query.data?.devices.filter(d => !d.online).length, icon: WifiOff, tone: 'muted', unit: '台' },
   { label: '待处置告警', number: query.data?.open, icon: BellRing, tone: 'amber', unit: '件' },
   { label: '处理中工单', number: query.data?.processing, icon: ClipboardList, tone: 'violet', unit: '件' },
+  { label: '前兆预警', number: query.data?.riskAlerts.length, icon: Activity, tone: 'amber', unit: '条' },
 ])
 </script>
 <template>
@@ -77,4 +79,17 @@ const summary = computed(() => [
       <div class="panel-foot"><RouterLink class="text-link" to="/devices">设备管理 <ArrowRight :size="16" /></RouterLink></div>
     </section>
   </div>
+  <section v-if="query.data?.riskAlerts.length" class="panel section-gap">
+    <div class="panel-head"><div><h2>10 Hz 跌倒前兆预警</h2><p>基于日常遥测基线识别的高风险对象</p></div><Status tone="amber">主动防跌倒</Status></div>
+    <div class="device-list">
+      <div v-for="alert in query.data.riskAlerts" :key="alert.alert_id">
+        <span class="device-symbol"><Activity :size="17" /></span>
+        <div>
+          <strong>{{ query.data?.elders.find(e => e.elder_id === alert.elder_id)?.display_name ?? alert.elder_id }} · {{ alert.risk_score }}/100</strong>
+          <small>{{ alert.summary }}</small>
+        </div>
+        <RouterLink class="text-link" :to="'/elders/' + alert.elder_id">前往干预 <ArrowRight :size="15" /></RouterLink>
+      </div>
+    </div>
+  </section>
 </template>

@@ -1,23 +1,27 @@
 """老人档案、设备状态与遥测查询（§2.3.2 / §2.3.5）。"""
 from datetime import datetime
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 
-from app.api.deps import CurrentUser, DbDep, ensure_elder_access
-from app.core.errors import problem_404
+from app.ai.rag import get_card
+from app.api.deps import CurrentUser, DbDep, ensure_elder_access, require_role
+from app.core.errors import ApiProblem, problem_404
 from app.core.redis import get_redis
 from app.core.timeutil import TZ_CN, parse_iso
-from app.models.entities import Device, Elder, Incident, TelemetryPoint
+from app.models.entities import Device, Elder, Incident, TelemetryPoint, User
 from app.schemas.api import (
     DeviceDetailOut,
     DeviceListResponse,
     DeviceOut,
     ElderCard,
+    ElderHealthProfile,
     ElderListResponse,
+    KnowledgeCardOut,
     TelemetryPointOut,
     TelemetryResponse,
 )
+from app.services.privacy import scan_privacy
 
 router = APIRouter(tags=["elders"])
 
@@ -30,6 +34,14 @@ def _local_naive(value: datetime) -> datetime:
 
 async def _device_online(device_id: str) -> bool:
     return bool(await get_redis().exists(f"online:{device_id}"))
+
+
+def _profile_out(elder: Elder, role: str) -> ElderHealthProfile:
+    raw = dict(elder.health_profile or {})
+    if role == "family":
+        # 家属端不暴露照护员内部备注，保留慢病/辅具/居家隐患等共性信息
+        raw.pop("care_notes", None)
+    return ElderHealthProfile.model_validate(raw)
 
 
 @router.get("/elders", response_model=ElderListResponse)
@@ -65,6 +77,7 @@ async def list_elders(user: CurrentUser, db: DbDep) -> ElderListResponse:
             current_edge_state=d.current_edge_state if d else "idle",
             active_incident_id=active_incidents.get(e.elder_id),
             last_seen_at=d.last_heartbeat_at if d else None,
+            health_profile=_profile_out(e, user.role),
         ))
     return ElderListResponse(items=items)
 
@@ -96,7 +109,41 @@ async def elder_detail(elder_id: str, user: CurrentUser, db: DbDep) -> ElderCard
         current_edge_state=device.current_edge_state if device else "idle",
         active_incident_id=incident.incident_id if incident else None,
         last_seen_at=device.last_heartbeat_at if device else None,
+        health_profile=_profile_out(elder, user.role),
     )
+
+
+@router.patch("/elders/{elder_id}/profile", response_model=ElderHealthProfile)
+async def update_elder_profile(
+    elder_id: str,
+    body: ElderHealthProfile,
+    db: DbDep,
+    user: User = Depends(require_role("caregiver")),
+) -> ElderHealthProfile:
+    """更新老人健康与居家环境画像（仅 caregiver；强制隐私黑名单扫描）。"""
+    del user
+    elder = (await db.execute(
+        select(Elder).where(Elder.elder_id == elder_id)
+    )).scalar_one_or_none()
+    if elder is None:
+        raise problem_404("老人档案不存在")
+    payload = body.model_dump()
+    violation = scan_privacy(payload, "health_profile")
+    if violation:
+        raise ApiProblem(422, "Unprocessable Entity", "PRIVACY_VIOLATION", violation)
+    elder.health_profile = payload
+    await db.commit()
+    return ElderHealthProfile.model_validate(payload)
+
+
+@router.get("/knowledge/{kb_id}", response_model=KnowledgeCardOut)
+async def knowledge_detail(kb_id: str, user: CurrentUser) -> KnowledgeCardOut:
+    """查询适老护理知识库单条循证指南全文。"""
+    del user
+    card = get_card(kb_id)
+    if card is None:
+        raise problem_404("护理知识条目不存在")
+    return KnowledgeCardOut.model_validate(card)
 
 
 @router.get("/devices", response_model=DeviceListResponse)

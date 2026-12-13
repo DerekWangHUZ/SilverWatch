@@ -213,6 +213,9 @@ async def get_interpretation(incident_id: str, user: CurrentUser, db: DbDep) -> 
         caregiver_brief=interp.caregiver_brief,
         family_notice=interp.family_notice,
         model_meta=interp.model_meta or {},
+        motion_semantics=interp.motion_semantics or None,
+        knowledge_citations=interp.knowledge_citations or [],
+        reasoning_steps=interp.reasoning_steps or [],
     )
 
 

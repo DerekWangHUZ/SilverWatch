@@ -28,6 +28,22 @@ class Settings(BaseSettings):
     llm_model: str = ""
     llm_timeout_s: float = 4.0
 
+    # MaaS 多模型分层路由（未单独配置时自动回退至基础 llm_*）
+    llm_fast_base_url: str = ""
+    llm_fast_api_key: str = ""
+    llm_fast_model: str = ""
+    llm_fast_timeout_s: float = 4.5
+
+    llm_reasoning_base_url: str = ""
+    llm_reasoning_api_key: str = ""
+    llm_reasoning_model: str = ""
+    llm_reasoning_timeout_s: float = 15.0
+
+    llm_embedding_base_url: str = ""
+    llm_embedding_api_key: str = ""
+    llm_embedding_model: str = ""
+    llm_embedding_timeout_s: float = 2.5
+
     # 演示控制
     demo_max_concurrent: int = 3
     public_base_url: str = "http://127.0.0.1:8000"

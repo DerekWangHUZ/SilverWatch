@@ -5,6 +5,7 @@ import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, ApiError, errorText } from '../api/client'
 import type { Action } from '../api/model'
+import CopilotPanel from '../components/CopilotPanel.vue'
 import EventTimeline from '../components/EventTimeline.vue'
 import InterpretationCard from '../components/InterpretationCard.vue'
 import LoadState from '../components/LoadState.vue'
@@ -50,6 +51,24 @@ const clip = reactive(useQuery(signal => api.clip(id, signal)))
 const clipTrack = computed(() => clip.data ? normalizeClipSamples(clip.data) : undefined)
 const clipRows = computed(() => clipTrack.value?.frames ?? [])
 watch(() => incident.data?.has_clip, available => { if (available && !family) void clip.refresh() })
+
+const draftBusy = ref(false)
+async function fillCareNoteDraft() {
+  if (!incident.data || draftBusy.value) return
+  draftBusy.value = true
+  actionError.value = ''
+  try {
+    const res = await api.copilotDraft(incident.data.elder_id, {
+      draft_type: 'care_note',
+      incident_id: id,
+    })
+    note.value = res.content
+  } catch (error) {
+    actionError.value = errorText(error)
+  } finally {
+    draftBusy.value = false
+  }
+}
 
 async function act(action: Action) {
   if (pending.value) return
@@ -129,7 +148,11 @@ async function regenerate() {
             <EventTimeline :entries="careHistory" empty="暂无人工处置记录" />
           </LoadState>
           <div v-if="session.role === 'caregiver' && actions.length" class="action-form">
-            <label for="care-note">处置备注</label><textarea id="care-note" v-model="note" rows="2" maxlength="2000" placeholder="记录核实情况或处置安排"></textarea>
+            <div class="label-row">
+              <label for="care-note">处置备注</label>
+              <button class="btn btn-small" type="button" :disabled="draftBusy" @click="fillCareNoteDraft">{{ draftBusy ? '生成中…' : 'AI 生成处置草稿' }}</button>
+            </div>
+            <textarea id="care-note" v-model="note" rows="2" maxlength="2000" placeholder="记录核实情况或处置安排"></textarea>
             <div class="button-row"><button v-for="action in actions" :key="action" class="btn btn-small"
               :class="{ primary: action !== 'mark_false_alarm' }" :disabled="!!pending" @click="act(action)">{{ pending === action ? '提交中…' : actionLabels[action] }}</button></div>
           </div>
@@ -146,6 +169,9 @@ async function regenerate() {
           <MotionChart v-if="clipTrack" history :rows="clipRows" :gap-ms="clipTrack.gapMs" />
         </LoadState>
       </section>
+      <CopilotPanel class="section-gap" :elder-id="incident.data.elder_id" :incident-id="id"
+        :family="family" :can-care-note="session.role === 'caregiver' && actions.length > 0"
+        @apply-care-note="text => note = text" />
     </template>
   </LoadState>
 </template>

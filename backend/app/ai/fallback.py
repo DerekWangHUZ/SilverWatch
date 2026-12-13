@@ -6,7 +6,7 @@
 """
 from app.schemas.api import RecommendedAction
 
-PROMPT_VERSION = "v1-fallback"
+PROMPT_VERSION = "v2-fallback"
 
 
 def build_fallback(features: dict) -> dict:
@@ -81,10 +81,15 @@ def build_fallback(features: dict) -> dict:
         "recommended_actions": [a.model_dump() for a in actions],
         "caregiver_brief": caregiver,
         "family_notice": family,
+        "motion_semantics": features.get("motion_semantics") or {"available": False, "phases": []},
+        "knowledge_citations": [],
+        "reasoning_steps": [],
         "model_meta": {
             "provider": "rule_based_fallback",
             "model": "deterministic_template",
             "prompt_version": PROMPT_VERSION,
+            "route_tier": "fallback",
+            "rag_mode": features.get("rag_mode", "local_bm25"),
             "latency_ms": 0,
             "is_fallback": True,
         },

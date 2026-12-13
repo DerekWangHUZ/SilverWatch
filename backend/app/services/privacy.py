@@ -15,6 +15,10 @@ FORBIDDEN_KEY_PATTERNS = [
 _LAN_ADDR = re.compile(r"https?://192\.168\.")
 _DATA_IMAGE = re.compile(r"data:image")
 _BASE64_RUN = re.compile(r"^[A-Za-z0-9+/]{256,}={0,2}$")
+_CN_MOBILE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
+_CN_ID_CARD = re.compile(
+    r"(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)"
+)
 
 
 def scan_privacy(obj: object, key_path: str = "") -> str | None:
@@ -36,6 +40,10 @@ def scan_privacy(obj: object, key_path: str = "") -> str | None:
     elif isinstance(obj, str):
         if _LAN_ADDR.search(obj) or _DATA_IMAGE.search(obj):
             return f"{key_path or '值'} 包含局域网地址或内嵌图像数据"
+        if _CN_MOBILE.search(obj):
+            return f"{key_path or '值'} 包含疑似手机号，请脱敏后提交"
+        if _CN_ID_CARD.search(obj):
+            return f"{key_path or '值'} 包含疑似身份证号，请脱敏后提交"
         if len(obj) >= 256 and _BASE64_RUN.match(obj):
             return f"{key_path or '值'} 疑似 Base64 图像编码"
     return None

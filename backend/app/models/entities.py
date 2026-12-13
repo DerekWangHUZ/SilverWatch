@@ -51,6 +51,7 @@ class Elder(Base):
     display_name: Mapped[str] = mapped_column(String(128))
     age: Mapped[int] = mapped_column(Integer, nullable=True)
     living_mode: Mapped[str] = mapped_column(String(32), default="居家独居")
+    health_profile: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -154,6 +155,9 @@ class Interpretation(Base):
     caregiver_brief: Mapped[str] = mapped_column(Text, default="")
     family_notice: Mapped[str] = mapped_column(Text, default="")
     model_meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    motion_semantics: Mapped[dict] = mapped_column(JSON, default=dict)
+    knowledge_citations: Mapped[list] = mapped_column(JSON, default=list)
+    reasoning_steps: Mapped[list] = mapped_column(JSON, default=list)
     prompt_version: Mapped[str] = mapped_column(String(16), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -225,4 +229,56 @@ class Report(Base):
     period_end: Mapped[str] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(16), default="pending")
     content: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ProactiveAlert(Base):
+    """10 Hz 日常遥测跌倒前兆预警记录。"""
+
+    __tablename__ = "proactive_alerts"
+    __table_args__ = (
+        Index("ix_proactive_elder_created", "elder_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    alert_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    elder_id: Mapped[str] = mapped_column(String(64), index=True)
+    risk_score: Mapped[int] = mapped_column(Integer, default=0)
+    risk_level: Mapped[str] = mapped_column(String(16), default="low")
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)  # active/acknowledged/dismissed
+    window_mode: Mapped[str] = mapped_column(String(24), default="rolling_7d")
+    signals: Mapped[list] = mapped_column(JSON, default=list)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    recommendations: Mapped[list] = mapped_column(JSON, default=list)
+    family_tip: Mapped[str] = mapped_column(Text, default="")
+    knowledge_citations: Mapped[list] = mapped_column(JSON, default=list)
+    metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    model_meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    ack_by: Mapped[str] = mapped_column(String(128), default="")
+    ack_note: Mapped[str] = mapped_column(Text, default="")
+    ack_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CopilotMessage(Base):
+    """AI 照护副驾驶多轮对话记录（按老人与会话上下文隔离）。"""
+
+    __tablename__ = "copilot_messages"
+    __table_args__ = (
+        Index("ix_copilot_elder_session", "elder_id", "session_key", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    elder_id: Mapped[str] = mapped_column(String(64), index=True)
+    incident_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    session_key: Mapped[str] = mapped_column(String(128), index=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    user_role: Mapped[str] = mapped_column(String(16))
+    role: Mapped[str] = mapped_column(String(16))  # user / assistant
+    content: Mapped[str] = mapped_column(Text, default="")
+    evidence_points: Mapped[list] = mapped_column(JSON, default=list)
+    knowledge_citations: Mapped[list] = mapped_column(JSON, default=list)
+    suggested_followups: Mapped[list] = mapped_column(JSON, default=list)
+    model_meta: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

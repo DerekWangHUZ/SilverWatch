@@ -86,6 +86,7 @@ function seek(value: number) {
   draw(Math.min(sequence.end, Math.max(sequence.start, value)))
   previous = 0
 }
+defineExpose({ seek })
 function visibility() {
   cancelTick()
   previous = 0

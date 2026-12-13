@@ -16,19 +16,30 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import llm_client
+from app.ai.proactive import evaluate_elder_risk, evaluate_elder_risk_if_due
+from app.ai.rag import retrieve_knowledge
 from app.core.config import get_settings
 from app.core.ids import new_id
 from app.core.timeutil import TZ_CN
 from app.db.base import session_scope
-from app.models.entities import Device, EdgeEvent, Incident, Report, TelemetryPoint
+from app.models.entities import (
+    Device,
+    EdgeEvent,
+    Elder,
+    Incident,
+    Interpretation,
+    ProactiveAlert,
+    Report,
+    TelemetryPoint,
+)
 from app.schemas.api import WeeklyReportContent, WeeklyReportOut
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 PROMPT_PATH = Path(__file__).parent / "prompts" / PROMPT_VERSION / "weekly_system.md"
 PERIOD_DAYS = 7
-REPORT_WAIT_S = 8.0
+REPORT_WAIT_S = 16.0
 SCHEDULER_INTERVAL_S = 3600
 
 
@@ -47,10 +58,12 @@ class ReportPeriod:
 class WeeklyLLMOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    summary: str = Field(min_length=10, max_length=300)
+    summary: str = Field(min_length=10, max_length=400)
     risk_level: str = Field(pattern="^(low|medium|high|critical)$")
+    precursor_findings: list[str] = Field(default_factory=list, max_length=6)
     recommendations: list[str] = Field(min_length=1, max_length=6)
-    family_summary: str = Field(min_length=5, max_length=300)
+    family_summary: str = Field(min_length=5, max_length=400)
+    cited_kb_ids: list[str] = Field(default_factory=list, max_length=6)
 
 
 def rolling_period(now: datetime | None = None, end_offset_days: int = 0) -> ReportPeriod:
@@ -219,6 +232,69 @@ async def build_weekly_features(
             session, device_ids, start_local, end_local
         )
 
+    elder = (await session.execute(
+        select(Elder).where(Elder.elder_id == elder_id)
+    )).scalar_one_or_none()
+    health_profile = dict((elder.health_profile if elder else None) or {})
+
+    latest_alert = (await session.execute(
+        select(ProactiveAlert)
+        .where(ProactiveAlert.elder_id == elder_id)
+        .order_by(ProactiveAlert.created_at.desc(), ProactiveAlert.id.desc())
+    )).scalars().first()
+    if latest_alert is not None:
+        proactive_summary = {
+            "risk_score": latest_alert.risk_score,
+            "risk_level": latest_alert.risk_level,
+            "signals": [s.get("label", s.get("code")) for s in (latest_alert.signals or [])],
+            "signal_codes": [s.get("code") for s in (latest_alert.signals or [])],
+        }
+    else:
+        quick_risk = await evaluate_elder_risk(session, elder_id, persist=False, allow_llm=False)
+        proactive_summary = {
+            "risk_score": quick_risk.risk_score,
+            "risk_level": quick_risk.risk_level,
+            "signals": [s.label for s in quick_risk.signals],
+            "signal_codes": [s.code for s in quick_risk.signals],
+        }
+
+    recent_interps = (await session.execute(
+        select(Incident, Interpretation)
+        .outerjoin(Interpretation, Interpretation.incident_id == Incident.incident_id)
+        .where(
+            Incident.elder_id == elder_id,
+            Incident.created_at >= start_utc,
+            Incident.created_at < end_utc,
+        )
+        .order_by(Incident.created_at.desc())
+        .limit(5)
+    )).all()
+    recent_incident_patterns = [
+        {
+            "peak_acc_g": inc.peak_acc_g,
+            "edge_status": inc.edge_status,
+            "headline": interp.headline if interp else "",
+            "secondary_impact": bool((interp.motion_semantics or {}).get("secondary_impact_detected")) if interp else False,
+            "struggle_attempts": int((interp.motion_semantics or {}).get("struggle_attempt_count", 0)) if interp else 0,
+        }
+        for inc, interp in recent_interps
+    ]
+
+    rag_tags = list(proactive_summary["signal_codes"])
+    for c in health_profile.get("chronic_conditions", []) or []:
+        rag_tags.append(str(c))
+    for h in health_profile.get("home_hazards", []) or []:
+        rag_tags.append(str(h))
+    if activity_trend == "down":
+        rag_tags.append("activity_drop")
+    if near_miss_count > 0:
+        rag_tags.append("near_miss_surge")
+    cards, rag_mode = await retrieve_knowledge(
+        f"老年跌倒周报 跌倒{fall_count} 险情{near_miss_count} {' '.join(rag_tags)}",
+        tags=rag_tags,
+        top_k=4,
+    )
+
     return {
         "elder_id": elder_id,
         "period_key": period.key,
@@ -237,6 +313,20 @@ async def build_weekly_features(
         "observed_hours": observed_hours,
         "telemetry_points": int(telemetry_points),
         "device_count": len(device_ids),
+        "health_profile": health_profile,
+        "proactive_summary": proactive_summary,
+        "recent_incident_patterns": recent_incident_patterns,
+        "knowledge_cards": [
+            {
+                "kb_id": c["kb_id"],
+                "title": c["title"],
+                "category": c["category"],
+                "source": c["source"],
+                "summary": c["summary"],
+            }
+            for c in cards
+        ],
+        "rag_mode": rag_mode,
     }
 
 
@@ -301,6 +391,12 @@ def _fallback_content(features: dict, latency_ms: int) -> dict:
             f"活动趋势{trend_label}，{online_text}。"
         )
         family_summary = "本周整体平稳，未记录跌倒事件。请继续保持日常问候与规律活动。"
+    proactive_signals = list((features.get("proactive_summary") or {}).get("signals") or [])
+    precursor_findings = (
+        [f"10 Hz 遥测发现前兆：{s}" for s in proactive_signals[:3]]
+        if proactive_signals
+        else ["本周 10 Hz 日常节律与活动水平总体平稳"]
+    )
     return {
         "summary": summary,
         "risk_level": _risk_level(features),
@@ -309,10 +405,15 @@ def _fallback_content(features: dict, latency_ms: int) -> dict:
         "activity_trend": features["activity_trend"],
         "recommendations": _recommendations(features),
         "family_summary": family_summary,
+        "precursor_findings": precursor_findings,
+        "knowledge_citations": [],
+        "proactive_risk_score": (features.get("proactive_summary") or {}).get("risk_score"),
         "model_meta": {
             "provider": "rule_based_fallback",
             "model": "deterministic_template",
             "prompt_version": f"{PROMPT_VERSION}-fallback",
+            "route_tier": "fallback",
+            "rag_mode": features.get("rag_mode", "local_bm25"),
             "latency_ms": latency_ms,
             "is_fallback": True,
         },
@@ -331,19 +432,28 @@ async def _generate_content(features: dict, allow_llm: bool) -> tuple[str, dict]
                     "fall_count", "near_miss_count", "activity_trend",
                     "activity_change", "walk_ratio", "avg_still_bout_s",
                     "device_online_rate", "observed_hours", "device_count",
+                    "health_profile", "proactive_summary",
+                    "recent_incident_patterns", "knowledge_cards",
                 )
             }
             content = await llm_client.chat_json(
                 load_system_prompt(),
                 json.dumps(llm_features, ensure_ascii=False),
+                tier="reasoning",
             )
             parsed = WeeklyLLMOutput.model_validate(json.loads(content))
-            settings = get_settings()
-            provider = (
-                urlparse(settings.llm_base_url).hostname
-                or settings.llm_base_url
-                or "unknown"
-            )
+            route = llm_client.resolve_route("reasoning")
+            cards_by_id = {c["kb_id"]: c for c in features.get("knowledge_cards", [])}
+            citations = [
+                {
+                    "kb_id": cards_by_id[kb_id]["kb_id"],
+                    "title": cards_by_id[kb_id]["title"],
+                    "category": cards_by_id[kb_id]["category"],
+                    "source": cards_by_id[kb_id]["source"],
+                }
+                for kb_id in dict.fromkeys(parsed.cited_kb_ids)
+                if kb_id in cards_by_id
+            ]
             return "ready", {
                 "summary": parsed.summary,
                 "risk_level": parsed.risk_level,
@@ -352,10 +462,15 @@ async def _generate_content(features: dict, allow_llm: bool) -> tuple[str, dict]
                 "activity_trend": features["activity_trend"],
                 "recommendations": parsed.recommendations,
                 "family_summary": parsed.family_summary,
+                "precursor_findings": parsed.precursor_findings,
+                "knowledge_citations": citations,
+                "proactive_risk_score": (features.get("proactive_summary") or {}).get("risk_score"),
                 "model_meta": {
-                    "provider": provider,
-                    "model": settings.llm_model,
+                    "provider": route.provider,
+                    "model": route.model,
                     "prompt_version": PROMPT_VERSION,
+                    "route_tier": "reasoning",
+                    "rag_mode": features.get("rag_mode", "local_bm25"),
                     "latency_ms": int((time.perf_counter() - started) * 1000),
                     "is_fallback": False,
                 },
@@ -383,15 +498,22 @@ async def generate_report(
     period: ReportPeriod | None = None,
     *,
     allow_llm: bool = True,
+    force_refresh: bool = False,
 ) -> Report:
     target = period or rolling_period()
     async with session_scope() as session:
         existing = await _find_report(session, elder_id, target.key)
-        if existing is not None:
+        if existing is not None and not force_refresh:
             return existing
 
         features = await build_weekly_features(session, elder_id, target)
         status, content = await _generate_content(features, allow_llm)
+        if existing is not None:
+            existing.status = status
+            existing.content = content
+            await session.commit()
+            return existing
+
         report = Report(
             report_id=new_id("rpt"),
             elder_id=elder_id,
@@ -413,10 +535,12 @@ async def generate_report(
         return report
 
 
-async def get_or_generate_report(elder_id: str, period: ReportPeriod) -> Report:
+async def get_or_generate_report(
+    elder_id: str, period: ReportPeriod, *, force_refresh: bool = False
+) -> Report:
     # 查询接口按 period_key 精确取用当前滚动窗口；调度器生成的“昨日窗口”
     # 不会被当天实时数据查询误用（两者 period_key 不同）。
-    return await generate_report(elder_id, period)
+    return await generate_report(elder_id, period, force_refresh=force_refresh)
 
 
 def to_report_out(report: Report) -> WeeklyReportOut:
@@ -433,27 +557,32 @@ def to_report_out(report: Report) -> WeeklyReportOut:
 
 
 async def run_report_scheduler(stop: asyncio.Event) -> None:
-    logger.info("AI 周报调度器已启动（每小时检查一次）")
+    logger.info("AI 周报与前兆预警调度器已启动（每小时检查一次）")
     while not stop.is_set():
         try:
             local = datetime.now(tz=TZ_CN)
-            if local.hour >= 8:
-                period = rolling_period(local, end_offset_days=1)
-                async with session_scope() as session:
-                    elder_ids = (await session.execute(
-                        select(Device.elder_id)
-                        .where(Device.elder_id.is_not(None))
-                        .distinct()
-                    )).scalars().all()
-                for elder_id in elder_ids:
-                    if not elder_id:
-                        continue
+            async with session_scope() as session:
+                elder_ids = (await session.execute(
+                    select(Device.elder_id)
+                    .where(Device.elder_id.is_not(None))
+                    .distinct()
+                )).scalars().all()
+            for elder_id in elder_ids:
+                if not elder_id:
+                    continue
+                try:
+                    async with session_scope() as risk_session:
+                        await evaluate_elder_risk_if_due(risk_session, elder_id)
+                except Exception:  # noqa: BLE001
+                    logger.exception("前兆预警定期评估失败: elder_id=%s", elder_id)
+                if local.hour >= 8:
+                    period = rolling_period(local, end_offset_days=1)
                     try:
                         await generate_report(elder_id, period)
                     except Exception:  # noqa: BLE001
                         logger.exception("周报生成失败: elder_id=%s", elder_id)
         except Exception:  # noqa: BLE001
-            logger.exception("周报调度轮次失败")
+            logger.exception("周报与前兆调度轮次失败")
         try:
             await asyncio.wait_for(stop.wait(), timeout=SCHEDULER_INTERVAL_S)
         except asyncio.TimeoutError:
