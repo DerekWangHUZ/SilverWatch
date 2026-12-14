@@ -1,6 +1,6 @@
 # 成员 B · 端边开发实践留痕
 
-> 模块：`firmware/`（端-边固件：穿戴端 ESP32-CAM + 基站 ESP32-S3）
+> 模块：`firmware/`（端-边固件：穿戴端 ESP32 + 基站 ESP32-S3）
 > 本文档为码道 CodeArts 全流程留痕的成员 B 部分，记录迁移基线、关键决策与验证输出。
 > SilverWatch 后续新增任务（`device-bridge/`、`datasets/`、`cloud_uplink` 上云扩展）随推进补充本章。
 
@@ -16,7 +16,7 @@
 - 不取归档顶端（`e87ec12`）的原因：顶端倒数第二提交 `a1b7613` 为 CAM=SoftAP / S3=STA 的拓扑实验，与本仓库《接口协议规范》冻结基线（S3=SoftAP `192.168.4.1`、CAM=STA `192.168.4.2`）矛盾。
 - 迁移方式：`git cat-file` 按字节提取 blob（本地工作区文件与 blob 存在 CRLF 归一差异，禁止直接复制工作区文件）；全部 69 个文件经 git blob 哈希逐一比对一致。
 - 迁移清单：
-  - `firmware/wearable/`：ESP32-CAM 穿戴端全部（主固件 `wearable_firmware/`、tests/ 6 个分阶段自测草图、tools/udp_receiver.py）；
+  - `firmware/wearable/`：ESP32 穿戴端全部（主固件 `wearable_firmware/`、tests/ 分阶段自测草图、tools/udp_receiver.py）；
   - `firmware/base_station/`：ESP32-S3 基站全部（main/ 源码、sdkconfig、tools/offline_test 离线自测）；
   - 排除：`firmware/coprocessor/`（FPGA 协处理器，本项目无此板）与 `fpga_link/fpga_uplink/ui_proto` 三组板间链路模块。
 
@@ -25,7 +25,7 @@
 | 模块 | 处置 |
 |---|---|
 | `fpga_link.c/h`、`fpga_uplink.c/h`、`ui_proto.c/h` | 删除（纯 FPGA 板间 UART 链路，无保留价值） |
-| `base_station.c` | 删除告警/状态/遥测帧下发、`fpga_telemetry_tick`、上电首帧 SET_STATE、演示抑制（`g_ui_demo_owns_state`）、`base_station_fpga_ok/real_state/alarm_active` 访问器与 `g_manual_clear_req` 人工解除路径（键盘入口随 FPGA 移除）；保留 SoftAP、UDP 8888 收包、判定状态机、SD 记录、抓拍 8889、OLED 快照主链路 |
+| `base_station.c` | 删除告警/状态/遥测帧下发、`fpga_telemetry_tick`、上电首帧 SET_STATE、演示抑制（`g_ui_demo_owns_state`）、`base_station_fpga_ok/real_state/alarm_active` 访问器与 `g_manual_clear_req` 人工解除路径（键盘入口随 FPGA 移除）；保留 SoftAP、UDP 8888 收包、判定状态机、SD 记录、OLED 快照主链路 |
 | `ui_app.c/h` | 改写为纯 OLED 展示任务（告警屏 > 自动轮播 > 默认 P0）；删除键盘导航、演示剧本任务、fpga_uplink 事件队列 |
 | `settings.c/h` | 删除蜂鸣器使能/音调档/待确认提示音/数码管遥测周期项与 `settings_apply_audio`；保留对比度/轮播/周期/X-SHIFT 与 NVS 增量脏写（9 项 -> 5 项） |
 | `oled_display.c/h` | 删除 `fpga_ok`/`ui_alive`/`mute_effective` 快照字段、P0 状态区"串口断开/键盘未连接"项、P2 的 FPGA/UI 行、`oled_show_demo()` |

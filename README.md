@@ -8,7 +8,7 @@
 SilverWatch/
 ├── backend/         # [成员 A] 云后端 API + MaaS AI 服务 + 部署脚本
 ├── firmware/        # [成员 B] 端-边固件
-│   ├── wearable/      #   ESP32-CAM 穿戴端（MPU6050 50Hz 推流 / 异步抓拍 / 网页）
+│   ├── wearable/      #   ESP32 穿戴端（MPU6050 50Hz 姿态采集与推流）
 │   └── base_station/  #   ESP32-S3 基站（SoftAP / UDP 收包 / 跌倒判定 / SD 记录 / OLED / cloud_uplink）
 ├── device-bridge/   # [成员 B] P0 CSV 重放器 / P1 真机上云桥与断网补传
 ├── datasets/        # [成员 B] 合成场景数据集（real/ 待真机脱敏数据入库）
