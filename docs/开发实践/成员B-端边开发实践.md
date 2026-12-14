@@ -7,11 +7,11 @@
 ## 一、需求输入与方案确认
 
 - 输入原文：《团队分工与协作方案》§二·成员 B（5 项核心任务 + DoD）、《接口协议规范》第一部分（边缘 ↔ 云端）。
-- 本期范围：先把校内赛仓库中成员 B 负责的端-边源码迁入本仓库 `firmware/`，暂不实现 SilverWatch 新功能；同时本项目已移除 FPGA 板，相关内容（板间 UART 链路、板上声光告警、拨码开关与矩阵键盘输入、硬件接线文档）须一并妥当移除。
+- 本期范围：先把端-边源码迁入本仓库 `firmware/`，暂不实现新功能；同时本项目已移除 FPGA 板，相关内容（板间 UART 链路、板上声光告警、拨码开关与矩阵键盘输入、硬件接线文档）须一并妥当移除。
 
 ## 二、迁移基线与来源
 
-- 来源仓库：`sice-huawei-cup-wireless-2026`（校内赛，已归档）。
+- 来源仓库：端侧无线感知基线工程（迁移基线 `32d4c5b`）。
 - 迁移基线：归档 main 提交 **`32d4c5b`**（feat(base-station): harden CSI init...），即"角色翻转"实验提交 `a1b7613` 之前的最后稳定点。
 - 不取归档顶端（`e87ec12`）的原因：顶端倒数第二提交 `a1b7613` 为 CAM=SoftAP / S3=STA 的拓扑实验，与本仓库《接口协议规范》冻结基线（S3=SoftAP `192.168.4.1`、CAM=STA `192.168.4.2`）矛盾。
 - 迁移方式：`git cat-file` 按字节提取 blob（本地工作区文件与 blob 存在 CRLF 归一差异，禁止直接复制工作区文件）；全部 69 个文件经 git blob 哈希逐一比对一致。
@@ -44,7 +44,7 @@
 
 ## 五、已知限制与未完成事项
 
-1. **Wi-Fi CSI 链路未打通（继承自校内赛遗留问题）**：S3=SoftAP 拓扑下 IDF v6.1 驱动对 SoftAP CSI 的 `esp_wifi_set_csi_config` 返回 ESP_FAIL（校内赛 GitHub issue #4 / ADO 工作项 #3 已实测坐实，随赛事终止未解决）。当前口径：默认 `BS_CSI_IMPL=stub` + fail-open，`CSI_Variance` 列恒 0，不影响 IMU 主判据；`csi_real.c`/`csi_stats.c` 源码完整保留，`BS_CSI_IMPL=real` 编译入口保留，后续候选路径（STA 侧采集 / 拓扑口径调整 / v5.5 工具链采集固件）待评估。
+1. **Wi-Fi CSI 链路未打通（端侧拓扑已知限制）**：S3=SoftAP 拓扑下 IDF v6.1 驱动对 SoftAP CSI 的 `esp_wifi_set_csi_config` 返回 ESP_FAIL。当前口径：默认 `BS_CSI_IMPL=stub` + fail-open，`CSI_Variance` 列恒 0，不影响 IMU 主判据；`csi_real.c`/`csi_stats.c` 源码完整保留，`BS_CSI_IMPL=real` 编译入口保留，后续候选路径（STA 侧采集 / 拓扑口径调整 / v5.5 工具链采集固件）待评估。
 
 ## 六、上云扩展实现（cloud_uplink / device-bridge / datasets）
 

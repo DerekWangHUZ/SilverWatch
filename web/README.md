@@ -1,6 +1,6 @@
 # 银龄守望 Web
 
-SilverWatch 为社区照护员、家属和比赛评委提供三套界面。前端使用 Vue 3、TypeScript、Vite、Vue Router、Pinia、Element Plus、Apache ECharts 和 Three.js。支持独立 Mock 和连接仓库内的 FastAPI 后端。
+SilverWatch 为社区照护员、家属和实时演示提供三套界面。前端使用 Vue 3、TypeScript、Vite、Vue Router、Pinia、Element Plus、Apache ECharts 和 Three.js。支持独立 Mock 和连接仓库内的 FastAPI 后端。
 
 ## Windows PowerShell
 
@@ -12,7 +12,7 @@ npm.cmd ci
 npm.cmd run dev:mock
 ```
 
-打开 `http://127.0.0.1:5173`。Mock 登录页的按钮会填入模拟账号，提交后由 Mock 认证接口返回角色。三个默认入口对应照护员 `caregiver_demo`、家属 `family_demo` 和评委 `demo`。`family_demo2` 可以验证另一组绑定。模拟账号口令均为 `demo1234`。Mock 工单与通知保存在当前站点的浏览器本地数据中，不同站点地址和真实 API 会话分别存储。
+打开 `http://127.0.0.1:5173`。Mock 登录页的按钮会填入模拟账号，提交后由 Mock 认证接口返回角色。三个默认入口对应照护员 `caregiver_demo`、家属 `family_demo` 和演示 `demo`。`family_demo2` 可以验证另一组绑定。模拟账号口令均为 `demo1234`。Mock 工单与通知保存在当前站点的浏览器本地数据中，不同站点地址和真实 API 会话分别存储。
 
 连接 FastAPI 时，在第一个 PowerShell 窗口从仓库根目录运行：
 

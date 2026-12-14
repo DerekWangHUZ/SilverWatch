@@ -45,7 +45,7 @@
 - 工单：`care_status=open, edge_status=alarming, peak_acc_g=3.42g, has_clip=true`；
 - AI 解读：`status=fallback, severity=critical`（未配置 LLM，走规则模板）；
 - **全链路实测耗时**（timeline 接口返回，2026-11-19 本机实测）：
-  - `edge_confirm_latency_ms = 1517`（边缘确认窗，与校内赛实测口径一致）
+  - `edge_confirm_latency_ms = 1517`（边缘确认窗，与实机测试口径一致）
   - `edge_to_cloud_ingest_ms = 34`
   - `ingest_to_ai_ready_ms = 28`（DoD：Fallback ≤ 500ms ✓）
   - `confirm_to_family_notified_ms = 65`（DoD：≤ 10s ✓）

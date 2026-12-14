@@ -68,7 +68,7 @@ function fill(account: string) {
           <span>填入模拟账号</span>
           <div class="button-row"><button class="btn btn-small" type="button" @click="fill('caregiver_demo')">照护员</button>
             <button class="btn btn-small" type="button" @click="fill('family_demo')">家属</button>
-            <button class="btn btn-small" type="button" @click="fill('demo')">评委</button></div>
+            <button class="btn btn-small" type="button" @click="fill('demo')">演示</button></div>
         </div>
       </form>
     </div>
