@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expires_s: int = 86400
 
+    # 跨域白名单（逗号分隔，例如 "https://live.silverwatch.us.ci"；留空不启用）
+    cors_origins: str = ""
+
     # WS 一次性连接票据（用后即焚，Redis 只存哈希）
     ws_ticket_ttl_s: int = 60
 

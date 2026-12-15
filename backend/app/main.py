@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.ai.weekly import run_report_scheduler
@@ -74,6 +75,17 @@ def create_app() -> FastAPI:
         description="银龄守望：端边云协同居家养老跌倒监护 AI 平台 · 云后端",
         lifespan=lifespan,
     )
+
+    s = get_settings()
+    origins = [o.strip() for o in s.cors_origins.split(",") if o.strip()]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     @app.exception_handler(ApiProblem)
     async def problem_handler(request: Request, exc: ApiProblem):
