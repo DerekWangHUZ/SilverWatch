@@ -97,15 +97,13 @@ void posture_parser_reset(void);
 #define STILL_WINDOW_MS        1500u
 
 /*
- * 冲击后观察上限：进入 PENDING 后持续这么久（无论动或不动）仍未确认，
- * 则按非跌倒退出（回到 WALK/IDLE）。2026-10-18 新增。
- * 作用：配合"持续静止计时"的确认方式，防止"碰撞后继续走动、随后才
- * 坐下静止"在长观察期内被误确认——到期时坐下静止尚不足 STILL_WINDOW_MS。
+ * 冲击后观察上限：进入 PENDING 后持续此时长仍未确认，则按非跌倒退出。
+ * 为倒地缓冲期与持续静止确认留出余量，同时避免长观察期误确认。
  */
-#define PENDING_MAX_MS         4000u
+#define PENDING_MAX_MS         5500u
 
 /* 静止判据：窗口内角速度模长低于此值（°/s） */
-#define STILL_GYRO_DPS         50.0f
+#define STILL_GYRO_DPS         85.0f
 
 /* 静止判据：窗口内合加速度需落回 [1-STILL_G_TOL, 1+STILL_G_TOL] g */
 #define STILL_G_TOL            0.35f
